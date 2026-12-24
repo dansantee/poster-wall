@@ -323,6 +323,37 @@
     };
   }
 
+  // YouTube's marquee is as wide as the thumbnail under it, whatever the font size setting
+  // (Dan, 2026-12-24). `ink`: canvas metrics at 100px; the letters' own edges are what line up.
+  function marqueeFit(ink, artVw) {
+    const width = ink.actualBoundingBoxLeft + ink.actualBoundingBoxRight;
+    if (!(width > 0)) return null;
+    const scale = Math.min(artVw / width, 0.24); // a very short text stays shorter than the art
+    return { size: 100 * scale, shift: ink.actualBoundingBoxLeft * scale };
+  }
+
+  function fitYoutubeMarquee(titleEl) {
+    const style = getComputedStyle(titleEl);
+    const font = `${style.fontWeight} 100px ${style.fontFamily}`;
+    const shown = titleEl.textContent.trim().replace(/\s+/g, ' '); // as the page draws it
+    const text = style.textTransform === 'uppercase' ? shown.toUpperCase() : shown;
+    const spacing = (parseFloat(style.letterSpacing) || 0) / parseFloat(style.fontSize) * 100;
+    const fit = () => {
+      const nowShowing = document.getElementById('nowShowing');
+      if (!nowShowing || !nowShowing.classList.contains('youtube')) return; // a movie took over
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.font = font;
+      ctx.letterSpacing = `${spacing}px`;
+      const fitted = marqueeFit(ctx.measureText(text), 90);
+      if (!fitted) return;
+      titleEl.style.fontSize = `${fitted.size}vw`; // applyFontSettings() resets it for movies
+      titleEl.style.setProperty('--marquee-shift', `${fitted.shift}vw`);
+      placePauseBadge(); // the art below may have moved
+    };
+    fit();
+    document.fonts.load(font, text).then(fit).catch(() => {}); // again once the font is in
+  }
+
   // ---- font and color settings helper ----
   function applyFontSettings(cfg) {
     const titleEl = document.getElementById('nowShowingTitle');
@@ -828,6 +859,7 @@
     if (titleEl) {
       titleEl.textContent = cfg.nowShowingText; // hidden by CSS for Plex music videos
       applyFontSettings(cfg);
+      if (data.source === 'youtube') fitYoutubeMarquee(titleEl);
     }
     if (poster && data.poster) {
       poster.onload = () => { placePauseBadge(); fitPoster(); };

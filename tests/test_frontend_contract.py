@@ -1649,18 +1649,26 @@ def test_music_video_mode_hides_the_marquee(source):
     assert rule and "display: none" in rule.group(1)
 
 
-def test_youtube_has_the_marquee_at_the_top(source):
-    """Dan, 2026-12-24: NOW SHOWING on YouTube too, with the rest centred in the space below."""
+@needs_node
+def test_youtube_has_the_marquee_above_the_thumbnail(source):
+    """Dan, 2026-12-24: NOW SHOWING "right above the thumbnail and the width of the thumbnail"."""
+    out = _run_js(source, ["marqueeFit"], [
+        "marqueeFit({ actualBoundingBoxLeft: -4, actualBoundingBoxRight: 454 }, 90)",   # inked from 4 to 454
+        "marqueeFit({ actualBoundingBoxLeft: 0, actualBoundingBoxRight: 0 }, 90)",      # no text
+        "marqueeFit({ actualBoundingBoxLeft: 0, actualBoundingBoxRight: 90 }, 90)",     # "HI": capped
+    ])
+    assert out == [{"size": 20, "shift": -0.8}, None, {"size": 24, "shift": 0}]
+    assert "if (data.source === 'youtube') fitYoutubeMarquee(titleEl);" in source(APP_JS)
     css = source(STYLES_CSS)
     title = re.search(r"\.now-showing\.music\.youtube \.now-showing-title \{([^}]*)\}", css).group(1)
-    assert "display: block;" in title and "margin: 1.5vw 0 auto;" in title
-    assert "width: calc(100vw + var(--now-showing-kerning, 0.1em));" in title
+    assert "display: block;" in title and "margin: 0 0 2.5vw calc(5vw + var(--marquee-shift, 0vw));" in title
+    assert "text-align: left;" in title and "white-space: nowrap;" in title
     assert "max-width: none;" in title and "line-height: 0.8;" in title and "currentColor" in title
     assert re.search(r"@supports \(text-box: trim-both cap alphabetic\) \{\s*"
                      r"\.now-showing\.music\.youtube \.now-showing-title \{\s*line-height: 1;\s*"
                      r"text-box: trim-both cap alphabetic;", css)
     details = re.search(r"\.now-showing\.music\.youtube \.now-showing-details \{([^}]*)\}", css).group(1)
-    assert "margin: 1.4vh 5vw auto;" in details
+    assert "margin: 1.4vh 5vw 0;" in details     # no auto margins: the whole group is centred
     # Astra pass 1: the empty "Up next" row's padding pushed the rest 24 px off centre
     assert re.search(r"\.now-showing\.music\.youtube \.now-showing-upnext \{\s*display: none;", css)
 

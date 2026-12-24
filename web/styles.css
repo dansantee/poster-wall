@@ -11,6 +11,7 @@
      so the square reads as a frame (Dan, 2026-09-30: bars matching the backdrop looked odd). */
   --music-art-bars: rgba(0, 0, 0, 0.55);
   --now-showing-kerning: 0.1em; /* app.js sets it from nowShowingKerning; re-centres the title */
+  --marquee-shift: 0vw; /* app.js fitYoutubeMarquee(): lines its first letter up with the thumbnail */
   /* The movie/TV poster's vivid colour, set by app.js on #nowShowing. `initial` here makes
      var(--movie-accent, ...) fall back to the configured colours until a poster provides one. */
   --movie-accent: initial;
@@ -1029,13 +1030,15 @@ input, textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #293
   background: rgba(255, 255, 255, 0.25);
 }
 
-/* YouTube has the marquee too (Dan, 2026-12-24), at the top as the movie view draws it. The
-   auto margins here and on the details line centre the rest in the space below it. */
+/* YouTube has the marquee too, right above the thumbnail and as wide (Dan, 2026-12-24: across
+   the top of the screen it "looks kind of awful"); app.js fitYoutubeMarquee() sizes it. */
 .now-showing.music.youtube .now-showing-title {
   display: block;
-  margin: 1.5vw 0 auto;
-  width: calc(100vw + var(--now-showing-kerning, 0.1em));
+  margin: 0 0 2.5vw calc(5vw + var(--marquee-shift, 0vw));
+  width: auto;
   max-width: none;
+  text-align: left;
+  white-space: nowrap;
   line-height: 0.8;
   text-shadow: 0 4px 20px color-mix(in srgb, currentColor 30%, transparent);
 }
@@ -1058,7 +1061,7 @@ input, textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #293
   order: 4;
   display: flex;
   justify-content: space-between;
-  margin: 1.4vh 5vw auto;
+  margin: 1.4vh 5vw 0;
   font-family: 'Montserrat', system-ui, sans-serif;
   font-weight: 600;
   font-size: 3vw;

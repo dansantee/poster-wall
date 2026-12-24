@@ -166,7 +166,7 @@ the channel a phone uses as a remote. `YouTubeMonitor` runs in its own thread, a
 - "Stopped" has to last 5 s, because it also shows up for ~2.5 s after a skipped ad.
 - Any failure ends as "nothing playing on YouTube", so the wall is Plex-only again.
 
-The kiosk draws it in the music-video layout, with a 16:9 frame instead of the square, the marquee at the top, and
+The kiosk draws it in the music-video layout, with a 16:9 frame instead of the square, the marquee just above it at the same width, and
 with the video's length (`Length 24:02`) and the movie view's end time (`Ends 11:47`) under the bar, which
 music videos don't have.
 
@@ -298,7 +298,7 @@ Two things about `nowplaying` mode are worth knowing:
   `mediaType: "musicvideo"` (a session from a `musicVideoSectionId` library),
   `#nowShowing` gets the `music` class, and the layout follows Spotify's
   now-playing screen:
-  - The marquee and metadata badges are hidden (YouTube keeps the marquee, in `nowShowingColor`).
+  - The marquee and metadata badges are hidden (YouTube keeps the marquee in its font and `nowShowingColor`, sized to the thumbnail by `fitYoutubeMarquee()`).
   - The art sits in a square frame on a solid background. A non-square cover is
     drawn whole, and its bars are a darker shade of the background
     (`--music-art-bars`, 55% black over it), so the square still reads as a frame.
