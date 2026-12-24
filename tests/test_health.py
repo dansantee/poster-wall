@@ -23,6 +23,8 @@ EXPECTED_ROUTES = {
     "/api/plex/connect",
     "/api/plex/libraries",
     "/api/plex/players",
+    "/api/youtube/pair",
+    "/api/youtube/thumb/<video_id>",
     "/debug/routes",
     "/static/<path:filename>",
 }
@@ -39,6 +41,8 @@ PREFLIGHTED = [
     "/api/plex/connect",
     "/api/plex/libraries",
     "/api/plex/players",
+    "/api/youtube/pair",
+    "/api/youtube/thumb/<video_id>",
 ]
 
 

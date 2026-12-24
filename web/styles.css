@@ -998,6 +998,12 @@ input, textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #293
   background: var(--music-art-bars);
 }
 
+/* YouTube thumbnails are always 16:9: no square frame around them */
+.now-showing.music.youtube .now-showing-poster {
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+
 .now-showing.music .now-showing-track {
   order: 2;
   display: flex;

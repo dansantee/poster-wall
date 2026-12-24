@@ -141,7 +141,8 @@
       posterColorMarquee:!!j.posterColorMarquee,
       transitionTypes:(j.transitionTypes && Array.isArray(j.transitionTypes)) ? j.transitionTypes : ['crossfade'],
       musicVideoSectionId:Array.isArray(j.musicVideoSectionId) ? j.musicVideoSectionId : (j.musicVideoSectionId ? [String(j.musicVideoSectionId)] : []),
-      plexDevices:   j.plexDevices   ?? []
+      plexDevices:   j.plexDevices   ?? [],
+      youtube:       !!(j.youtubeEnabled && j.youtubePaired)
     };
     
     console.log('Processed config:', {
@@ -774,8 +775,13 @@
     return data.ratingKey || data.poster || data.title || null;
   }
 
+  // Is there anything to watch: a Plex player, or a paired YouTube app?
+  function watchesPlayback(cfg) {
+    return !!(cfg.plexDevices && cfg.plexDevices.length > 0) || !!cfg.youtube;
+  }
+
   async function checkNowPlaying(cfg) {
-    if (!cfg.plexDevices || cfg.plexDevices.length === 0) {
+    if (!watchesPlayback(cfg)) {
       return { playing: false };
     }
 
@@ -818,6 +824,7 @@
     const isMusicVideo = data.mediaType === 'musicvideo';
 
     nowShowing.classList.toggle('music', isMusicVideo);
+    nowShowing.classList.toggle('youtube', data.source === 'youtube'); // 16:9 art, not a square
     if (titleEl) {
       titleEl.textContent = cfg.nowShowingText; // hidden by CSS in music-video mode
       applyFontSettings(cfg);
@@ -886,7 +893,7 @@
     const nowShowing = document.getElementById('nowShowing');
 
     if (nowShowing) {
-      nowShowing.classList.remove('visible', 'music', 'paused', 'loading');
+      nowShowing.classList.remove('visible', 'music', 'youtube', 'paused', 'loading');
       nowShowing.style.removeProperty('--movie-accent');
     }
     if (stage) stage.style.display = 'block';
@@ -1195,7 +1202,9 @@
     const key = nowPlayingKey(data);
     // Compare with the last offset Plex *reported*, not the anchor: after a freeze the anchor is
     // the on-screen position, and a repeat of the same report must not look like a new one.
-    const sameOffset = !newItem && playback && playback.key === key && playback.reported === offset;
+    // YouTube's offsets are always fresh reports, so there a repeat is a seek back to the start.
+    const sameOffset = !newItem && playback && playback.key === key && playback.reported === offset &&
+                       data.source !== 'youtube';
     let anchorOffset = offset;
     let anchorAt = Number(data.offsetAt) || Date.now();
     if (sameOffset && playback.state === state) {
@@ -1638,7 +1647,7 @@
       const items = cfg.sectionId.length ? await fetchItems(cfg) : [];
       startRotation(cfg, items);
 
-      if (previewMode !== 'rotation' && cfg.plexDevices && cfg.plexDevices.length > 0) {
+      if (previewMode !== 'rotation' && watchesPlayback(cfg)) {
         startNowPlayingMonitor(cfg);
       }
       if (!previewMode) watchConfig(cfg.signature);

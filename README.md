@@ -124,6 +124,12 @@ The settings page lets you customize the setup:
   put an `Artist - Title.jpg` next to each video: Plex uses it as the poster,
   and the wall shows that poster.
 
+**YouTube:**
+- Shows what a TV's YouTube app is playing whenever Plex isn't: thumbnail, title, channel and
+  progress. Pair it once on the settings page with the app's **Link with TV code**
+- Uses the unofficial channel phones use to follow the TV, so YouTube can break it; the wall then
+  just goes back to Plex
+
 **Other features:**
 - Auto-dims overly bright posters, white backgrounds, etc.
 - Works with both movies and TV shows
@@ -167,7 +173,7 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-486 tests, a couple of seconds, no Plex server or network needed. They cover the proxy
+575 tests, a couple of seconds, no Plex server or network needed. They cover the proxy
 API's behaviour end to end, and — since the frontend has no build step or test
 runner — they also assert the string-level contracts that hold the project
 together: element ids matching the HTML, transition names matching the CSS,

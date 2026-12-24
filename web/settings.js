@@ -24,6 +24,8 @@
       method: 'PUT', headers, body: JSON.stringify(obj)
     });
     if (!r.ok) throw new Error(`PUT /api/config ${r.status}`);
+    // The new pairing is stored: a later save from this tab must not bring it back over a newer one
+    if (has('youtubeScreenId')) el('youtubeScreenId').value = '';
   }
 
   async function loadBuildInfo() {
@@ -98,6 +100,8 @@
       if (has('progressBarHeight')) el('progressBarHeight').value = cfg.progressBarHeight ?? 2.5;
       if (has('posterTransitions')) el('posterTransitions').checked = !!cfg.posterTransitions;
       if (has('posterColorMarquee')) el('posterColorMarquee').checked = !!cfg.posterColorMarquee;
+      if (has('youtubeEnabled')) el('youtubeEnabled').checked = !!cfg.youtubeEnabled;
+      say('youtubeStatus', cfg.youtubePaired ? 'Paired with a TV.' : 'Not paired yet.');
       
       // Handle transition types array (checkboxes)
       const transitionTypes = cfg.transitionTypes || ['crossfade'];
@@ -155,6 +159,8 @@
           if (has('progressBarHeight')) next.progressBarHeight = Number(el('progressBarHeight').value) || 2.5;
           if (has('posterTransitions')) next.posterTransitions = !!el('posterTransitions').checked;
           if (has('posterColorMarquee')) next.posterColorMarquee = !!el('posterColorMarquee').checked;
+          if (has('youtubeEnabled')) next.youtubeEnabled = !!el('youtubeEnabled').checked;
+          if (has('youtubeScreenId') && el('youtubeScreenId').value) next.youtubeScreenId = el('youtubeScreenId').value;
           
           // Collect selected transition types from checkboxes
           const selectedTransitions = [];
@@ -250,6 +256,8 @@
         if (has('progressBarHeight')) next.progressBarHeight = Number(el('progressBarHeight').value) || 2.5;
         if (has('posterTransitions')) next.posterTransitions = !!el('posterTransitions').checked;
         if (has('posterColorMarquee')) next.posterColorMarquee = !!el('posterColorMarquee').checked;
+        if (has('youtubeEnabled')) next.youtubeEnabled = !!el('youtubeEnabled').checked;
+        if (has('youtubeScreenId') && el('youtubeScreenId').value) next.youtubeScreenId = el('youtubeScreenId').value;
         
         // Collect selected transition types from checkboxes
         const selectedTransitions = [];
@@ -561,7 +569,29 @@
     }
   }
 
+  // Trade the TV code for the YouTube app's lasting id; Save Settings stores it
+  async function pairYoutube() {
+    say('youtubeStatus', 'Asking YouTube...');
+    el('btnYoutubePair').disabled = true;   // one at a time: a slow older code can't win
+    try {
+      const paired = await setupFetch('/api/youtube/pair', {
+        method: 'POST',
+        headers: setupHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ code: el('youtubeCode').value })
+      });
+      el('youtubeScreenId').value = paired.screenId;
+      el('youtubeCode').value = '';
+      el('youtubeEnabled').checked = true;
+      say('youtubeStatus', 'Paired. Now press Save Settings.');
+    } catch (e) {
+      say('youtubeStatus', `Couldn't pair: ${e.message}`);
+    } finally {
+      el('btnYoutubePair').disabled = false;
+    }
+  }
+
   function bindPlexSetup() {
+    if (has('btnYoutubePair')) el('btnYoutubePair').addEventListener('click', pairYoutube);
     if (has('btnPlexSignIn')) el('btnPlexSignIn').addEventListener('click', signInWithPlex);
     if (has('btnPlexUseServer')) el('btnPlexUseServer').addEventListener('click', useServer);
     if (has('btnFindPlayers')) el('btnFindPlayers').addEventListener('click', findPlayers);

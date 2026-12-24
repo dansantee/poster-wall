@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 from flask import Flask, jsonify, request, Response
-import os, json, pathlib, re, requests, urllib3, subprocess, socket, random, threading, time
+import os, json, pathlib, re, requests, urllib3, subprocess, socket, random, threading, time, uuid
 from urllib.parse import quote_plus
 
 import plex_events
+import youtube_lounge
 
 app = Flask(__name__)
 
@@ -161,6 +162,8 @@ def cfg_get():
     # For the first-run setup screen: the address to show, and whether Plex is set up yet
     config['ip'] = lan_ip()
     config['configured'] = is_configured(config)
+    # Whoever has the screen id can control that YouTube app, and no page needs it back
+    config['youtubePaired'] = bool(config.pop('youtubeScreenId', None))
     
     # Add default transition settings if not present
     config.setdefault('posterTransitions', False)
@@ -180,6 +183,10 @@ def cfg_put():
         # Computed on every GET; never stored (the settings page re-saves the whole document)
         for key in COMPUTED_CFG_KEYS:
             cfg.pop(key, None)
+        # GET leaves the YouTube pairing out, so a save without one keeps it
+        paired = load_cfg().get('youtubeScreenId')
+        if paired and 'youtubeScreenId' not in cfg:
+            cfg['youtubeScreenId'] = paired
         # minimal normalization
         if 'plexUrl' in cfg and isinstance(cfg['plexUrl'], str) and cfg['plexUrl'] and not cfg['plexUrl'].startswith(('http://','https://')):
             cfg['plexUrl'] = 'http://' + cfg['plexUrl']
@@ -192,7 +199,7 @@ def cfg_put():
 # The settings page signs in with Plex's device-link flow (a 4-letter code entered at
 # plex.tv/link), picks a server and the libraries to show, and finds the players to watch,
 # so nobody has to dig a token out of XML or look up section IDs and IP addresses.
-COMPUTED_CFG_KEYS = ('hostname', 'ip', 'configured')
+COMPUTED_CFG_KEYS = ('hostname', 'ip', 'configured', 'youtubePaired')
 PLEX_TV = 'https://plex.tv/api/v2'
 PLEX_LINK_URL = 'https://plex.tv/link'
 CONNECT_TIMEOUT = 3.0
@@ -524,11 +531,26 @@ def poster():
 # fresh from Plex's websocket and the endpoint answers from its cache (see __main__). Tests
 # and anything importing the module leave it None, so the endpoint asks Plex directly.
 MONITOR = None
+YOUTUBE = None   # a youtube_lounge.YouTubeMonitor, likewise only when run as the service
 
 @app.route('/api/now-playing', methods=['GET','OPTIONS'])
 def now_playing():
     if request.method == 'OPTIONS': return ('',204)
 
+    # Plex wins; YouTube fills in whenever Plex isn't playing (or can't say)
+    screen_id = youtube_settings() if YOUTUBE is not None else None
+    video = YOUTUBE.snapshot(screen_id) if screen_id else None
+    if screen_id and MONITOR is not None and MONITOR.mode in ('push', 'poll') and MONITOR.snapshot() is None:
+        # The monitor is trying and can't reach Plex. Asking again here could take 10 s, which
+        # would hold up YouTube's own starts and stops. (An idle monitor hasn't tried yet.)
+        return jsonify(video or {"playing": False, "error": "Plex can't be reached"})
+    answer = app.make_response(plex_now_playing())
+    if video and not (answer.get_json() or {}).get('playing'):
+        return jsonify(video)
+    return answer
+
+
+def plex_now_playing():
     srv = load_cfg()
     devices = srv.get('plexDevices', [])
 
@@ -555,6 +577,51 @@ def now_playing():
 
     body, _sessions = now_playing_body(srv, base, token, verify_tls)
     return jsonify(body)
+
+
+def youtube_settings():
+    """The paired YouTube screen to follow, or None when YouTube is off or not paired."""
+    srv = load_cfg()
+    return (srv.get('youtubeScreenId') or None) if srv.get('youtubeEnabled') else None
+
+
+@app.route('/api/youtube/pair', methods=['POST', 'OPTIONS'])
+def youtube_pair():
+    """Trade the YouTube app's TV code for its lasting screen id: body {code}. Nothing is saved
+    here; the settings page stores the id with Save Settings, like the Plex sign-in."""
+    if request.method == 'OPTIONS': return ('', 204)
+    if admin_forbidden(): return jsonify({"error": "forbidden"}), 403
+    body = request.get_json(silent=True)
+    code = re.sub(r'[\s-]', '', str(body.get('code') or '')) if isinstance(body, dict) else ''
+    if not re.fullmatch(r'[0-9]{12}', code):
+        return jsonify({"error": "The TV code is 12 digits"}), 400
+    try:
+        return jsonify({"screenId": youtube_lounge.pair(code)})
+    except youtube_lounge.PairingRejected:
+        return jsonify({"error": "YouTube doesn't know that code. Get a new one on the TV and try again"}), 400
+    except Exception as e:
+        return jsonify({"error": f"Could not reach YouTube: {type(e).__name__}"}), 502
+
+
+# 16:9 sizes, best first. Not every video has the big ones; "hqdefault" and "sddefault" have
+# black bars baked in.
+YOUTUBE_THUMBS = ('maxresdefault', 'hq720', 'mqdefault')
+
+@app.route('/api/youtube/thumb/<video_id>', methods=['GET', 'OPTIONS'])
+def youtube_thumb(video_id):
+    """A video's thumbnail, through the proxy so the kiosk may read its colours (CORS)."""
+    if request.method == 'OPTIONS': return ('', 204)
+    if not youtube_lounge.VIDEO_ID.fullmatch(video_id):
+        return jsonify({"error": "invalid video id"}), 400
+    for size in YOUTUBE_THUMBS:
+        try:
+            r = requests.get(f"https://i.ytimg.com/vi/{video_id}/{size}.jpg", timeout=TIMEOUT)
+        except Exception as e:
+            return jsonify({"error": f"Upstream request error: {e}"}), 502
+        if r.ok:
+            return Response(r.content, headers={'Content-Type': r.headers.get('Content-Type', 'image/jpeg'),
+                                                'Cache-Control': 'public, max-age=86400'})
+    return jsonify({"error": "no thumbnail"}), 404
 
 
 def monitor_settings():
@@ -1030,4 +1097,7 @@ if __name__ == '__main__':
     MONITOR = plex_events.NowPlayingMonitor(fetch=monitor_fetch, settings=monitor_settings,
                                             queue_fetch=monitor_queue)
     MONITOR.start()
+    YOUTUBE = youtube_lounge.YouTubeMonitor(settings=youtube_settings,
+                                            device_id=str(uuid.uuid5(uuid.NAMESPACE_DNS, plex_client_id())))
+    YOUTUBE.start()
     app.run(host='0.0.0.0', port=8811, threaded=True)

@@ -68,7 +68,7 @@ init()
  ├─ GET /api/movies?start=&size=500  fetchItems(), pages until a short page
  ├─ startRotation(cfg, items) ...... shuffles again client-side, primes poster A,
  │                                   then setInterval(swap, rotateSec * 1000)
- └─ if cfg.plexDevices.length ...... startNowPlayingMonitor(cfg)
+ └─ if watchesPlayback(cfg) ........ startNowPlayingMonitor(cfg): Plex devices or a paired YouTube
                                      polls /api/now-playing every 1s (POLL_MS)
 ```
 
@@ -141,6 +141,29 @@ Two more rules:
   an empty row, and the kiosk's advance animation blanked the row for a moment.
   An item not in the old list gets `[]`, and a looked-up list, even an empty
   one at the end of the queue, always wins.
+
+### YouTube
+
+`proxy/youtube_lounge.py` follows one paired YouTube TV app through the unofficial "Lounge API",
+the channel a phone uses as a remote. `YouTubeMonitor` runs in its own thread, and
+`/api/now-playing` uses its `snapshot()` only when Plex isn't playing.
+
+- The screen id from pairing lasts. It's traded for a token (renewed when refused, or when
+  a new session starts and it's over 12 h old),
+  the app's availability is checked every 10 s, and while it's online a long poll delivers
+  `nowPlaying`, `onStateChange` and ad messages. A dropped poll or a server
+  error resumes the same session, and lost sessions are retried ever more slowly (up to 5 min),
+  because each new connection may show a notice on the TV.
+- The app says nothing during steady playback (measured on an Xbox Series X, 2026-12-24), so after
+  20 s of silence it's asked with `getNowPlaying`, the only command ever sent. After 50 s without
+  a word it's treated as gone.
+- A video takes the wall after 1.5 s, once its title is known (oEmbed), so flipping through
+  videos doesn't flash them. The previous one stays up meanwhile, with its bar held.
+- An ad holds the bar where the video was: the times in an ad's messages are the ad's own.
+- "Stopped" has to last 5 s, because it also shows up for ~2.5 s after a skipped ad.
+- Any failure ends as "nothing playing on YouTube", so the wall is Plex-only again.
+
+The kiosk draws it in the music-video layout, with a 16:9 frame instead of the square.
 
 ## Display modes
 
@@ -498,6 +521,7 @@ cover.
 
 ```
 proxy/app.py         Flask proxy + config API (the only backend)
+proxy/youtube_lounge.py follows the paired YouTube app
 proxy/config.json    live settings and the Plex token (gitignored)
 web/index.html       kiosk page: two <img> for rotation, one #nowShowing overlay
 web/app.js           kiosk logic: config, paging, rotation, transitions, dimming

@@ -88,11 +88,13 @@ direct deploy the commit is unchanged but `dirty` is `true`.
 
 ## `GET /api/config`
 
-Returns `config.json` as-is, plus things the file may not contain:
+Returns `config.json`, minus `youtubeScreenId`, plus things the file may not contain:
 
 - `hostname`, `ip` and `configured`: always computed. `ip` is the Pi's LAN address.
   `configured` is true when a Plex URL and a token are set, in the file or the environment.
   The kiosk shows its first-run setup screen while it's false.
+- `youtubePaired`: whether a YouTube app is paired. The stored `youtubeScreenId` itself is left out
+  of the answer, because whoever has it can control that app.
 - `posterTransitions` (default `false`) and `transitionTypes` (default
   `["crossfade"]`) — filled in only if absent
 
@@ -114,7 +116,9 @@ Body: a JSON object. Replaces the file wholesale.
 | `400 {"error": "…"}` | Body is not parseable JSON |
 | `403 {"error": "forbidden"}` | `PW_ADMIN_KEY` is set and `X-Admin-Key` does not match |
 
-The computed keys (`hostname`, `ip`, `configured`) are dropped before saving, since the
+A body without `youtubeScreenId` keeps the stored one, since `GET` leaves it out.
+
+The computed keys (`hostname`, `ip`, `configured`, `youtubePaired`) are dropped before saving, since the
 settings page re-sends the whole document it loaded. The only other normalisation is on
 `plexUrl`: a non-empty value without a scheme gets `http://`. Unknown keys are preserved verbatim, which is what keeps
 old installs working across upgrades.
@@ -231,7 +235,8 @@ status code, the upstream `Content-Type` (defaulting to `image/jpeg`) and
 Reports playback, but **only** from the device addresses listed in
 `plexDevices` and **only** from libraries listed in `sectionId` or
 `musicVideoSectionId`. Both filters are whitelists; anything unlisted is
-invisible to the wall.
+invisible to the wall. When Plex isn't playing (or can't be asked), a video playing in the
+paired YouTube app is reported instead; see "YouTube" below.
 
 The kiosk polls this every second, so it always answers `200` — upstream
 problems are reported in the body, not as an HTTP error.
@@ -239,7 +244,9 @@ problems are reported in the body, not as an HTTP error.
 When the proxy runs as the service, it answers from a cache that its background
 monitor keeps fresh from Plex's websocket (see ARCHITECTURE.md, "How now
 playing stays current"), so these polls do not reach Plex. With no monitor, or a
-cache older than 45 s, it asks Plex directly on every call. The device switch
+cache older than 45 s, it asks Plex directly on every call (with YouTube on, a
+monitor that can't reach Plex counts as "not playing" instead, so a slow Plex can't hold
+up YouTube). The device switch
 below is checked first either way.
 
 **Not playing**
@@ -392,6 +399,31 @@ Players with something playing right now, from `/status/sessions`:
 `{"players": [{"title": "XBOX", "address": "192.168.1.100", "product": "Plex for Xbox",
 "playing": "Wax Patrol"}]}`. Sessions without a player address are left out. The page adds an
 address to the monitored devices (`plexDevices`).
+
+---
+
+## YouTube
+
+With `youtubeEnabled` on and a paired `youtubeScreenId`, `GET /api/now-playing` answers with the
+YouTube app's video whenever Plex has nothing playing, including when no `plexDevices` are set or
+Plex can't be reached. (The kiosk itself still needs Plex to start: the poster rotation comes first.) Only the service does this (`YOUTUBE` in `app.py`). The body has the fields the
+music-video layout uses, plus `"source": "youtube"`: `mediaType` is `musicvideo`, `artist` is the
+channel, `trackTitle`/`displayTitle` the full video title, `ratingKey` is `youtube:<video id>`, and
+`facts`/`upNext` are empty. During an ad, `state` is `buffering` and `viewOffset` stays where the
+video was.
+
+### `POST /api/youtube/pair`
+
+Body `{"code": "123 456 789 012"}`, the YouTube app's **Settings → Link with TV code** (spaces and
+dashes are fine). Answers `{"screenId": "…"}`, the app's lasting id. Nothing is saved: the settings
+page stores it as `youtubeScreenId` with Save Settings. `400` for a malformed, wrong or expired
+code, `502` when YouTube can't be reached. Needs `X-Admin-Key` when `PW_ADMIN_KEY` is set.
+
+### `GET /api/youtube/thumb/<video id>`
+
+The video's 16:9 thumbnail, the largest of `maxresdefault`, `hq720` and `mqdefault` that exists.
+Served through the proxy so the kiosk may sample its colours. `400` for anything that isn't a
+video id, `404` with no thumbnail, `502` when YouTube can't be reached.
 
 ---
 

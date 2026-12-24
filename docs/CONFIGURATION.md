@@ -49,11 +49,18 @@ that is what the **Restart Kiosk** button is for.
 | `plexToken` | string | `""` | Plex auth token, stored in plain text. Overridden by the `PLEX_TOKEN` environment variable. See [the README](../README.md#getting-your-plex-token) for how to find it. |
 | `plexInsecure` | boolean | `false` | Skip TLS certificate verification on every Plex call. Needed for self-signed certs; leave off for plain `http://`. |
 | `sectionId` | array of strings | `["1"]` | Plex library section IDs to include. Entered comma-separated in the UI, or set by Connect to Plex's library picker. An empty field saves `[]` (no poster rotation, for example a music-videos-only wall); only a config that never had the key gets `["1"]`. A bare string is still accepted for backward compatibility. Controls **both** the poster rotation and which libraries "Now Playing" reacts to. |
-| `plexDevices` | array of strings | `[]` | IP addresses or hostnames whose playback triggers "Now Showing" mode. One per line in the UI. **Empty disables the feature entirely** — the proxy never even polls Plex. Matched case-insensitively against `Player.address`. |
+| `plexDevices` | array of strings | `[]` | IP addresses or hostnames whose playback triggers "Now Showing" mode. One per line in the UI. **Empty turns off "Now Showing" for Plex** — the proxy never even polls it (a paired YouTube app still shows). Matched case-insensitively against `Player.address`. |
 | `musicVideoSectionId` | array of strings | `[]` | Library section IDs whose playback uses the music-video layout (album art, song, artist, progress bar on a colour taken from the art; no marquee) instead of the movie marquee, plus an "Up next" row from the play queue and an accent colour picked from the art. Entered comma-separated in the UI; a bare value is accepted. Independent of `sectionId`: a music library does **not** need to be in `sectionId`, and should not be, or its video-frame thumbnails join the poster rotation. The music layout ignores the marquee font/colour and progress-bar colour settings. A `musicVideoText` key from the first version of this feature is now unused and harmless. |
 
 Finding a section ID: open `http://<plex>:32400/library/sections?X-Plex-Token=<token>`
 and read the `key` attribute of each `Directory`.
+
+## YouTube
+
+| Key | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `youtubeEnabled` | boolean | `false` | Show what the paired YouTube app is playing whenever Plex isn't playing. Takes effect right away for a video that's on; the kiosk picks up the change by itself while posters show. |
+| `youtubeScreenId` | string | `""` | The paired app's lasting id, filled in by **Pair** in the settings page's YouTube section from the app's TV code. Whoever has it can follow and control that app, so `GET /api/config` never returns it (it reports `youtubePaired`), and a save without it keeps the stored one. YouTube can revoke it, and resetting the app may change it; then pair again. One app at a time. |
 
 ## Rotation
 
@@ -115,7 +122,7 @@ Shown only in "Now Showing" mode, reflecting `viewOffset / duration`.
 
 | Key | Notes |
 | --- | --- |
-| `hostname`, `ip`, `configured` | Computed by the proxy on every `GET /api/config`. The kiosk's setup and error screens print the settings URL from `hostname` (with `.local`) and `ip`. `configured` is false until a Plex URL and token are set, which shows the setup screen. `PUT` drops them, so they are never stored. |
+| `hostname`, `ip`, `configured`, `youtubePaired` | Computed by the proxy on every `GET /api/config`. The kiosk's setup and error screens print the settings URL from `hostname` (with `.local`) and `ip`. `configured` is false until a Plex URL and token are set, which shows the setup screen. `PUT` drops them, so they are never stored. |
 | `transitionType` | Singular. A pre-multi-select leftover; nothing reads it. |
 | `excludedLibraries` | An abandoned blacklist approach; library selection is now a whitelist via `sectionId`. Nothing reads it. |
 

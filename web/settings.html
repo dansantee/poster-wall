@@ -207,6 +207,23 @@
   </section>
 
   <section class="card">
+    <h2>YouTube</h2>
+    <p class="muted">Show what's playing in a TV's YouTube app whenever Plex isn't playing. On the TV, open YouTube, go to Settings, then Link with TV code, and enter the code here.</p>
+    <label class="inline" for="youtubeEnabled">
+      <span>Show YouTube on the wall</span>
+      <input type="checkbox" id="youtubeEnabled" />
+    </label>
+    <label>TV Code
+      <input type="text" id="youtubeCode" inputmode="numeric" autocomplete="off" placeholder="123 456 789 012" />
+    </label>
+    <input type="hidden" id="youtubeScreenId" />
+    <div class="row">
+      <button id="btnYoutubePair" class="btn" type="button">Pair</button>
+    </div>
+    <div id="youtubeStatus" class="muted"></div>
+  </section>
+
+  <section class="card">
     <div class="row">
       <button id="btnSave" class="btn">Save Settings</button>
       <button id="btnRestart" class="btn">Restart Kiosk</button>

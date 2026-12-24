@@ -66,7 +66,10 @@ REQUIRED_SETTINGS_IDS = {
 }
 
 # Config keys the proxy supplies but the settings page must never write back.
-SERVER_OWNED_KEYS = {"hostname", "ip", "configured"}
+SERVER_OWNED_KEYS = {"hostname", "ip", "configured", "youtubePaired"}
+
+# Saved for the proxy alone; GET /api/config never hands it to the kiosk.
+PROXY_ONLY_KEYS = {"youtubeScreenId"}
 
 
 # --------------------------------------------------------------------------
@@ -881,6 +884,63 @@ let currentMode = 'rotation';
     assert "if (await configChangedWhileIdle(loaded)) location.reload();" in app_js
 
 
+@needs_node
+def test_a_paired_youtube_app_is_enough_to_watch_for_playback(source):
+    """Without it, a wall with no Plex players listed would never ask what's playing."""
+    out = _run_js(source, ["watchesPlayback"], [
+        "watchesPlayback({ plexDevices: [] })",
+        "watchesPlayback({ plexDevices: ['192.168.1.100'] })",
+        "watchesPlayback({ plexDevices: [], youtube: true })",
+    ])
+    assert out == [False, True, True]
+    app_js = source(APP_JS)
+    assert "youtube:       !!(j.youtubeEnabled && j.youtubePaired)" in app_js
+    assert "if (previewMode !== 'rotation' && watchesPlayback(cfg)) {" in app_js
+    assert "if (!watchesPlayback(cfg)) {" in app_js
+
+
+@needs_node
+def test_a_youtube_seek_to_the_same_offset_moves_the_bar(source):
+    """Astra pass 1: restarting a video repeats offset 0, which for Plex means a stale report."""
+    prelude = """
+const nowPlayingKey = d => d.ratingKey;
+const resetPopups = () => {}, adoptLateFacts = () => {}, renderUpNext = () => {}, renderProgress = () => {};
+const positionMs = () => 12000;
+const document = { getElementById: () => null };
+const PROGRESS_TICK_MS = 250;
+let playback = null, progressTimer = 1, queueHasMore = false;
+function run(source) {
+  const at = t => ({ ratingKey: 'k', state: 'playing', viewOffset: 0, offsetAt: t, source });
+  applyPlayback(at(1000), true);
+  applyPlayback(at(13000), false);
+  return playback.at;
+}
+"""
+    out = _run_js(source, ["applyPlayback"], ["run('youtube')", "run(undefined)"], prelude=prelude)
+    assert out == [13000, 1000]
+
+
+def test_youtube_art_gets_a_16_9_frame(source):
+    app_js = source(APP_JS)
+    assert "nowShowing.classList.toggle('youtube', data.source === 'youtube');" in app_js
+    assert "classList.remove('visible', 'music', 'youtube', 'paused', 'loading')" in app_js
+    assert '"source": "youtube"' in source("proxy/youtube_lounge.py")
+    rule = re.search(r"\.now-showing\.music\.youtube \.now-showing-poster \{([^}]*)\}", source(STYLES_CSS)).group(1)
+    assert "aspect-ratio: 16 / 9;" in rule and "height: auto;" in rule
+
+
+def test_both_save_paths_store_the_youtube_pairing(source):
+    settings_js = source(SETTINGS_JS)
+    assert settings_js.count("next.youtubeEnabled = !!el('youtubeEnabled').checked;") == 2
+    # only a new pairing is sent; the proxy keeps the stored one when it's left out
+    assert settings_js.count("if (has('youtubeScreenId') && el('youtubeScreenId').value) "
+                             "next.youtubeScreenId = el('youtubeScreenId').value;") == 2
+    assert "el('youtubeScreenId').value = paired.screenId;" in settings_js
+    # Astra pass 2: and only once, or an old tab's next save would undo a newer pairing
+    save = settings_js[settings_js.index("async function saveServerCfg"):settings_js.index("async function loadBuildInfo")]
+    assert save.index("throw new Error") < save.index("el('youtubeScreenId').value = '';")
+
+
 def test_the_details_line_is_movie_and_tv_only(source):
     css = source(STYLES_CSS)
     assert re.search(r"(?m)^\.now-showing-details \{\s*display: none;", css)
@@ -955,6 +1015,7 @@ def test_the_settings_page_does_not_write_server_owned_keys(source):
 def test_the_settings_page_writes_nothing_the_kiosk_ignores(source):
     read = kiosk_config_keys(source(APP_JS))
     written = settings_written_keys(source(SETTINGS_JS))
+    written -= PROXY_ONLY_KEYS
     assert written <= read, (
         "the settings page saves keys nothing consumes: " + repr(sorted(written - read))
     )
