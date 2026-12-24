@@ -892,6 +892,7 @@
         // A slow result for an earlier item must not recolour the current one (Astra pass 1 #4)
         if (!colors || currentItemKey !== colorsFor) return;
         backdrop.style.backgroundColor = colors.backdrop;
+        nowShowing.style.setProperty('--music-backdrop', colors.backdrop);
         if (colors.accent) nowShowing.style.setProperty('--music-accent', colors.accent);
         else nowShowing.style.removeProperty('--music-accent');
       });
@@ -1270,6 +1271,8 @@
     const whatEl = document.getElementById('nowShowingWhat');
     if (whatEl && data.source === 'youtube') whatEl.textContent = lengthText(playback.duration);
     // Likewise: the views, age and chapters are looked up separately
+    const channelEl = document.getElementById('nowShowingChannel');
+    if (channelEl) channelEl.textContent = data.source === 'youtube' ? data.artist || '' : '';
     const metaEl = document.getElementById('nowShowingMeta');
     if (metaEl) metaEl.textContent = data.source === 'youtube' ? videoMetaText(data, Date.now()) : '';
     const nowShowing = document.getElementById('nowShowing');
@@ -1303,7 +1306,7 @@
     if (bar && playback) bar.style.width = `${progressPercent()}%`;
     renderEndsAt();
     renderFactMarks();
-    renderChapter();
+    renderChapters();
     updatePopup();
   }
 
@@ -1318,13 +1321,16 @@
 
   // YouTube's left side: "Length 24:02". Labelled, so it can't be read as a start time.
   function lengthText(ms) {
-    if (!(ms > 0)) return '';
-    const total = Math.floor(ms / 1000), h = Math.floor(total / 3600), m = Math.floor(total / 60) % 60;
-    const pad = n => String(n).padStart(2, '0');
-    return `Length ${h ? `${h}:${pad(m)}` : m}:${pad(total % 60)}`;
+    return ms > 0 ? `Length ${clockText(ms)}` : '';
   }
 
-  // YouTube, under the channel: "48K views · 1 month ago" (Dan, 2026-12-24)
+  function clockText(ms) {
+    const total = Math.floor(ms / 1000), h = Math.floor(total / 3600), m = Math.floor(total / 60) % 60;
+    const pad = n => String(n).padStart(2, '0');
+    return `${h ? `${h}:${pad(m)}` : m}:${pad(total % 60)}`;
+  }
+
+  // YouTube, after the channel: "48K views · 1 month ago" (Dan, 2026-12-24)
   function videoMetaText(data, now) {
     const count = n => new Intl.NumberFormat('en-US', { notation: 'compact' }).format(n);
     const views = typeof data.views === 'number' ? `${count(data.views)} view${data.views === 1 ? '' : 's'}` : '';
@@ -1342,22 +1348,25 @@
     return 'just now';
   }
 
-  // The chapter playing now, in the space under the bar. Empty for a video without any.
-  function chapterAt(chapters, position) {
-    return chapters.filter(c => position >= c.at).pop();
-  }
-
-  let chapterShown = '';   // redrawn only on change, or its scroll would restart every tick
-  function renderChapter() {
-    const el = document.getElementById('nowShowingChapter');
+  // YouTube's chapters: the last one, this one and what's next (Dan, 2026-12-24)
+  const CHAPTER_ROWS = 5;
+  let chaptersShown = '';   // redrawn only on change
+  function renderChapters() {
+    const el = document.getElementById('nowShowingChapters');
     if (!el || !playback) return;
+    const chapters = playback.chapters.filter(c => !playback.duration || c.at < playback.duration);
     // No length yet (an ad before the video): where it starts or resumes isn't known either
-    const chapter = playback.duration ? chapterAt(playback.chapters, positionMs()) : null;
-    const key = chapter ? `${playback.key}|${chapter.at}|${chapter.title}` : '';
-    if (key === chapterShown) return;
-    chapterShown = key;
-    el.hidden = !chapter;
-    setScrollingText(el, chapter ? chapter.title : '');
+    const now = playback.duration ? chapters.filter(c => positionMs() >= c.at).length - 1 : -1;
+    const key = chapters.length ? `${playback.key}|${chapters.length}|${now}` : '';
+    if (key === chaptersShown) return;
+    chaptersShown = key;
+    el.hidden = !chapters.length;
+    // Near the end the earlier ones fill the list, so its height never changes
+    const first = Math.max(0, Math.min(now - 1, chapters.length - CHAPTER_ROWS));
+    el.innerHTML = chapters.slice(first, first + CHAPTER_ROWS).map((c, i) => {
+      const when = first + i < now ? ' past' : first + i === now ? ' now' : '';
+      return `<div class="now-showing-chapter${when}"><span>${clockText(c.at)}</span><span>${escapeHtml(c.title)}</span></div>`;
+    }).join('');
   }
 
   // A 12-hour clock without AM/PM ("Ends 11:47"), whatever the browser's locale: the Pi's

@@ -933,13 +933,11 @@ def test_youtube_shows_when_the_video_ends(source):
     """Dan, 2026-12-24: the movie view's end time, under the YouTube bar. Music videos stay without."""
     css = source(STYLES_CSS)
     details = re.search(r"\.now-showing\.music\.youtube \.now-showing-details \{([^}]*)\}", css).group(1)
-    assert "display: flex;" in details and "order: 4;" in details and "justify-content: space-between;" in details
+    assert "display: flex;" in details and "order: 3;" in details and "justify-content: space-between;" in details
     what = re.search(r"\.now-showing\.music\.youtube \.now-showing-what \{([^}]*)\}", css).group(1)
     assert "overflow: visible;" in what and "display" not in what   # hidden cut off the "g" of "Length"
     # after the bar, and in a colour that reads on any art's background, not the art's accent
-    assert "color: #fff;" in details
-    bar = re.search(r"\.now-showing\.music \.now-showing-progress \{([^}]*)\}", css).group(1)
-    assert "order: 3;" in bar
+    assert "color: rgba(255, 255, 255, 0.7);" in details
     ends = re.search(r"\.now-showing\.music\.youtube \.now-showing-ends \{([^}]*)\}", css).group(1)
     assert "color: inherit;" in ends and "display" not in ends
     assert not re.search(r"\.now-showing\.music \.now-showing-details", css)
@@ -964,7 +962,7 @@ function run(source, ...durations) {
   });
 }
 """
-    out = _run_js(source, ["lengthText", "applyPlayback"], [
+    out = _run_js(source, ["clockText", "lengthText", "applyPlayback"], [
         "run('youtube', 0, 1442101)",
         "run('youtube', 225000)",             # known from the start
         "run(undefined, 1442101)",            # Plex keeps its own text there
@@ -977,20 +975,20 @@ function run(source, ...durations) {
 
 @needs_node
 def test_youtube_shows_views_and_age(source):
-    """Dan, 2026-12-24: under the channel name. They can arrive after the video, or never."""
+    """Dan, 2026-12-24: on the channel's line. They can arrive after the video, or never."""
     prelude = """
 const nowPlayingKey = d => d.ratingKey;
 const resetPopups = () => {}, adoptLateFacts = () => {}, renderUpNext = () => {}, renderProgress = () => {};
 const positionMs = () => 0;
-const meta = { textContent: 'before' };
-const document = { getElementById: id => id === 'nowShowingMeta' ? meta : null };
+const meta = { textContent: 'before' }, channel = { textContent: 'before' };
+const document = { getElementById: id => ({ nowShowingMeta: meta, nowShowingChannel: channel })[id] || null };
 const PROGRESS_TICK_MS = 250;
 let playback = null, progressTimer = 1, queueHasMore = false;
 const now = Date.parse('2026-12-24T12:00:00Z');
 function run(source, details) {
   meta.textContent = 'before';
-  applyPlayback({ ratingKey: 'k', viewOffset: 0, offsetAt: 1000, source, ...details }, false);
-  return meta.textContent;
+  applyPlayback({ ratingKey: 'k', viewOffset: 0, offsetAt: 1000, source, artist: 'Who', ...details }, false);
+  return [channel.textContent, meta.textContent];
 }
 """
     day = 86400000
@@ -1005,7 +1003,7 @@ function run(source, details) {
         f"[1, 6, 7, 29, 30, 364, 365].map(d => agoText(d * {day}))",
         "[5 * 60000, 60 * 60000, -1].map(agoText)",
     ], prelude=prelude)
-    assert out == ["48K views", "", "", "48K views \u00b7 1 month ago", "1 view", "1.2B views \u00b7 just now",
+    assert out == [["Who", "48K views"], ["Who", ""], ["", ""], "48K views \u00b7 1 month ago", "1 view", "1.2B views \u00b7 just now",
                    "2 years ago",
                    ["1 day ago", "6 days ago", "1 week ago", "4 weeks ago", "1 month ago", "12 months ago",
                     "1 year ago"],
@@ -1013,22 +1011,25 @@ function run(source, details) {
 
 
 @needs_node
-def test_youtube_shows_the_current_chapter_and_marks_the_changes(source):
-    """Dan, 2026-12-24: the chapter's name under the bar, a mark on the bar where each one starts."""
+def test_youtube_lists_the_chapters_around_now_and_splits_the_bar(source):
+    """Dan, 2026-12-24 (layout B): the last chapter, this one highlighted and what's next, five in
+    all, and a gap in the bar where each one starts."""
     prelude = """
 let posNow = 0, drawn = 0, playback = null, popupFacts = [], popupTiming = {}, factMarksFor = '';
 const positionMs = () => posNow;
 const factMarkTimes = () => [777];
-const setScrollingText = (el, text) => { drawn++; el.text = text; };
-const chapter = { hidden: true, text: '' };
+const escapeHtml = s => s.replace(/</g, '&lt;');
+const list = { hidden: true, html: '', set innerHTML(v) { drawn++; this.html = v; } };
 const marks = { innerHTML: '', children: [] };
 const nowShowing = { classList: { contains: () => true } };
-const document = { getElementById: id => ({ nowShowingChapter: chapter, nowShowingMarks: marks, nowShowing })[id] };
-const three = [{ at: 0, title: 'Intro' }, { at: 60000, title: 'Middle' }, { at: 120000, title: 'End' }];
-function at(chapters, position, key = 'a', duration = 180000) {
+const document = { getElementById: id => ({ nowShowingChapters: list, nowShowingMarks: marks, nowShowing })[id] };
+const seven = 'ABCDEFG'.split('').map((title, i) => ({ at: i * 60000, title }));
+const three = seven.slice(0, 3);
+function at(chapters, position, key = 'a', duration = 420000) {
   playback = { key, chapters, duration }; posNow = position;
-  renderChapter();
-  return [chapter.hidden, chapter.text, drawn];
+  renderChapters();
+  const rows = [...list.html.matchAll(/now-showing-chapter ?([a-z]*)"><span>([\\d:]+)<\\/span><span>([^<]*)</g)];
+  return [list.hidden, rows.map(r => r[3] + (r[1] === 'now' ? '*' : r[1] === 'past' ? '-' : '')).join(' '), drawn];
 }
 function markTimes(chapters, duration) {
   playback = { key: 'a', chapters, duration }; factMarksFor = '';
@@ -1036,21 +1037,50 @@ function markTimes(chapters, duration) {
   return [...marks.innerHTML.matchAll(/data-at="(\\d+)"/g)].map(m => Number(m[1]));
 }
 """
-    out = _run_js(source, ["chapterAt", "chapterShown", "renderChapter", "renderFactMarks"], [
-        "at(three, 0)", "at(three, 59999)", "at(three, 60000)", "at(three, 10)",    # a seek back
-        "at([], 10)", "at(three, 10, 'b')",
-        "markTimes(three, 180000)", "markTimes(three, 100000)", "markTimes([], 180000)",
-        "at(three, 0, 'c', 0)",    # an ad before a resumed video: where it resumes isn't known yet
+    out = _run_js(source, ["CHAPTER_ROWS", "clockText", "chaptersShown", "renderChapters", "renderFactMarks"], [
+        "at(seven, 0)", "at(seven, 59999)", "at(seven, 60000)", "at(seven, 185000)", "at(seven, 400000)",
+        "at(seven, 10)",                                        # a seek back
+        "at([], 10)", "at(three, 130000, 'b')",
+        "at(seven, 0, 'c', 0)",    # an ad before a resumed video: where it resumes isn't known yet
+        "at(three, 0, 'e')", "at(three.map(c => ({ ...c, title: 'Z' })), 0, 'f')",   # the next video, same row
+        "at(three.map(c => ({ ...c, title: 'Z' })), 0, 'f', 120000)",   # times past the end of the video, as on the bar
+        "at([{ at: 0, title: '<b>' }, { at: 3725000, title: 'x' }], 0, 'd', 4000000) && list.html",
+        "markTimes(three, 420000)", "markTimes(three, 100000)", "markTimes([], 420000)",
     ], prelude=prelude)
-    assert out[:6] == [[False, "Intro", 1], [False, "Intro", 1], [False, "Middle", 2], [False, "Intro", 3],
-                       [True, "", 4], [False, "Intro", 5]]
-    assert out[6:9] == [[60000, 120000], [60000], [777]]   # none at 0:00; music keeps its facts
-    assert out[9] == [True, "", 6]
+    assert out[:9] == [[False, "A* B C D E", 1], [False, "A* B C D E", 1], [False, "A- B* C D E", 2],
+                       [False, "C- D* E F G", 3], [False, "C- D- E- F- G*", 4], [False, "A* B C D E", 5],
+                       [True, "", 6], [False, "A- B- C*", 7], [False, "A B C D E", 8]]
+    assert [o[1] for o in out[9:12]] == ["A* B C", "Z* Z Z", "Z* Z"]
+    assert "<span>0:00</span><span>&lt;b>" in out[12] and "<span>1:02:05</span>" in out[12]
+    assert out[13:] == [[60000, 120000], [60000], [777]]   # none at 0:00; music keeps its facts
     app_js, css = source(APP_JS), source(STYLES_CSS)
-    assert re.search(r"function renderProgress\(\) \{(?:(?!\n  \}\n).)*renderChapter\(\);", app_js, re.S)
+    assert re.search(r"function renderProgress\(\) \{(?:(?!\n  \}\n).)*renderChapters\(\);", app_js, re.S)
     assert "chapters: data.source === 'youtube' && Array.isArray(data.chapters) ? data.chapters : []" in app_js
-    assert re.search(r"(?m)^\.now-showing-chapter \{\s*display: none;", css)
-    assert re.search(r"\.now-showing\.music\.youtube \.now-showing-chapter\[hidden\] \{\s*display: none;", css)
+    assert re.search(r"(?m)^\.now-showing-chapters \{\s*display: none;", css)
+    assert re.search(r"\.now-showing\.music\.youtube \.now-showing-chapters\[hidden\] \{\s*display: none;", css)
+
+
+def test_the_youtube_layout_puts_the_bar_first_and_wraps_the_title(source):
+    """Dan, 2026-12-24, picked layout B: thumbnail, bar and times, title, channel line, chapters."""
+    css, html = source(STYLES_CSS), source(INDEX_HTML)
+
+    def rule(selector):
+        return re.search(re.escape(".now-showing.music.youtube " + selector) + r" \{([^}]*)\}", css).group(1)
+    orders = [int(re.search(r"\border: (\d);", rule(s)).group(1)) for s in
+              (".now-showing-progress", ".now-showing-details", ".now-showing-track", ".now-showing-chapters")]
+    assert orders == [2, 3, 4, 5]
+    song = rule(".now-showing-song")
+    assert "white-space: normal;" in song and "-webkit-line-clamp: 3;" in song
+    # inline, so the clamp sees its lines and setScrollingText() measures nothing to scroll
+    assert "display: inline;" in rule(".now-showing-song .now-showing-scroll")
+    assert "display: none;" in rule(".now-showing-artist")      # it's on the byline here
+    assert "display: block;" in rule(".now-showing-byline") and "display: grid;" in rule(".now-showing-chapters")
+    assert re.search(r"\.now-showing-chapter\.now span:last-child \{[^}]*font-weight: 700;", css)
+    assert re.search(r"(?m)^\.now-showing-byline \{\s*display: none;", css)
+    assert re.search(r'<b id="nowShowingChannel"></b><span id="nowShowingMeta"></span>', html)
+    # the bar's gaps show the background through
+    assert "background: var(--music-backdrop);" in rule(".now-showing-mark")
+    assert "setProperty('--music-backdrop', colors.backdrop)" in source(APP_JS)
 
 
 def test_both_save_paths_store_the_youtube_pairing(source):
@@ -1740,17 +1770,14 @@ def test_youtube_has_the_marquee_above_the_thumbnail(source):
     css = source(STYLES_CSS)
     title = re.search(r"\.now-showing\.music\.youtube \.now-showing-title \{([^}]*)\}", css).group(1)
     assert "display: block;" in title
-    # the same gap above the thumbnail as under it: the track's top padding and the title's own space
     assert "margin: 0 0 calc(3.5vh + 1.56vw) calc(5vw + var(--marquee-shift, 0vw));" in title
-    track = re.search(r"\.now-showing\.music \.now-showing-track \{([^}]*)\}", css).group(1)
-    assert "padding: 3.5vh 5vw 3vh;" in track
     assert "text-align: left;" in title and "white-space: nowrap;" in title
     assert "max-width: none;" in title and "line-height: 0.8;" in title and "currentColor" in title
     assert re.search(r"@supports \(text-box: trim-both cap alphabetic\) \{\s*"
                      r"\.now-showing\.music\.youtube \.now-showing-title \{\s*line-height: 1;\s*"
                      r"text-box: trim-both cap alphabetic;", css)
     details = re.search(r"\.now-showing\.music\.youtube \.now-showing-details \{([^}]*)\}", css).group(1)
-    assert "margin: 1.4vh 5vw 0;" in details     # no auto margins: the whole group is centred
+    assert "margin: 1.3vh 5vw 0;" in details     # no auto margins: the whole group is centred
     # Astra pass 1: the empty "Up next" row's padding pushed the rest 24 px off centre
     assert re.search(r"\.now-showing\.music\.youtube \.now-showing-upnext \{\s*display: none;", css)
 

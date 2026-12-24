@@ -10,6 +10,7 @@
   /* The letterbox/pillarbox bars around non-square music art: a darker shade of the backdrop,
      so the square reads as a frame (Dan, 2026-09-30: bars matching the backdrop looked odd). */
   --music-art-bars: rgba(0, 0, 0, 0.55);
+  --music-backdrop: #222; /* app.js sets it on #nowShowing: the background taken from the art */
   --now-showing-kerning: 0.1em; /* app.js sets it from nowShowingKerning; re-centres the title */
   --marquee-shift: 0vw; /* app.js fitYoutubeMarquee(): lines its first letter up with the thumbnail */
   /* The movie/TV poster's vivid colour, set by app.js on #nowShowing. `initial` here makes
@@ -1034,8 +1035,6 @@ input, textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #293
    the top of the screen it "looks kind of awful"); app.js fitYoutubeMarquee() sizes it. */
 .now-showing.music.youtube .now-showing-title {
   display: block;
-  /* The gap to the thumbnail matches the one under it: the track's 3.5vh of padding plus the
-     space above the title's capitals (0.21em of 7.5vw) (Dan, 2026-12-24) */
   margin: 0 0 calc(3.5vh + 1.56vw) calc(5vw + var(--marquee-shift, 0vw));
   width: auto;
   max-width: none;
@@ -1057,18 +1056,27 @@ input, textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #293
   }
 }
 
-/* YouTube: the video's length and when it ends, under the ends of the bar (Dan, 2026-12-24).
-   White like the title: the art's accent can be close to the background's brightness. */
+/* YouTube's own order (Dan picked it as "B", 2026-12-24: the music one was "a little jumbled"):
+   the bar right under the thumbnail like a player, then the title, its channel line and the
+   chapters. */
+.now-showing.music.youtube .now-showing-progress {
+  order: 2;
+  height: 0.9vh;
+  margin-top: 2.4vh;
+}
+
+/* The video's length and when it ends, under the ends of the bar (Dan, 2026-12-24). White, not
+   the art's accent, which can be close to the background's brightness. */
 .now-showing.music.youtube .now-showing-details {
-  order: 4;
+  order: 3;
   display: flex;
   justify-content: space-between;
-  margin: 1.4vh 5vw 0;
+  margin: 1.3vh 5vw 0;
   font-family: 'Montserrat', system-ui, sans-serif;
   font-weight: 600;
   font-size: 3vw;
   line-height: 1;
-  color: #fff;
+  color: rgba(255, 255, 255, 0.7);
 }
 
 /* Not clipped to the one-em line, which cut the bottom off the "g" of "Length" */
@@ -1080,28 +1088,61 @@ input, textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #293
   color: inherit;
 }
 
-/* YouTube: the chapter playing now (Dan, 2026-12-24). A little smaller than the title, so most
-   names fit without scrolling. Takes no space in a video without chapters. */
-.now-showing-chapter {
+/* YouTube: the chapters around now, one line each. Takes no space in a video without any. */
+.now-showing-chapters {
   display: none;
 }
 
-.now-showing.music.youtube .now-showing-chapter {
+.now-showing.music.youtube .now-showing-chapters {
   order: 5;
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(9vw, auto) 1fr;
+  gap: 1.5vh 4vw;
+  align-items: baseline;
   flex: 0 0 auto;
-  margin: 3.5vh 5vw 0;
+  margin: 4vh 5vw 0;
+  font-family: 'Montserrat', system-ui, sans-serif;
+  font-size: 3.7vw;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.now-showing.music.youtube .now-showing-chapters[hidden] {
+  display: none;
+}
+
+.now-showing-chapter {
+  display: contents;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.now-showing-chapter span:first-child {
+  font-size: 3vw;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.now-showing-chapter span:last-child {
   overflow: hidden;
   white-space: nowrap;
-  font-family: 'Montserrat', system-ui, sans-serif;
-  font-size: 6vw;
-  font-weight: 700;
-  line-height: 1.15;
+  text-overflow: ellipsis;
+}
+
+.now-showing-chapter.past {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.now-showing-chapter.now {
   color: #fff;
 }
 
-.now-showing.music.youtube .now-showing-chapter[hidden] {
-  display: none;
+.now-showing-chapter.now span:last-child {
+  font-size: 4.4vw;
+  font-weight: 700;
+}
+
+.now-showing-chapter.now span:first-child {
+  color: var(--music-accent);
 }
 
 /* Where the fun facts will pop up, YouTube-style (app.js renderFactMarks): a line per bubble,
@@ -1134,6 +1175,12 @@ input, textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #293
 
 .now-showing-mark.passed {
   background: rgba(0, 0, 0, 0.3);
+}
+
+/* YouTube's chapters split the bar, as its own player does */
+.now-showing.music.youtube .now-showing-mark {
+  width: 0.45vw;
+  background: var(--music-backdrop);
 }
 
 .now-showing.music .now-showing-progress-bar {
@@ -1321,17 +1368,55 @@ input, textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #293
   color: rgba(255, 255, 255, 0.7);
 }
 
-/* YouTube's views and age, under the channel; empty for everything else */
-.now-showing-meta {
-  order: 3;
+/* YouTube: the whole title, on up to three lines instead of scrolling, then the channel, views
+   and age on one */
+.now-showing.music.youtube .now-showing-track {
+  order: 4;
+  padding: 4.5vh 5vw 0;
+  gap: 1.2vh;
+}
+
+.now-showing.music.youtube .now-showing-song {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  padding-bottom: 0.1em;   /* room for the last line's descenders */
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  font-size: 6vw;
+  line-height: 1.14;
+}
+
+.now-showing.music.youtube .now-showing-song .now-showing-scroll {
+  display: inline;
+}
+
+.now-showing.music.youtube .now-showing-artist {
+  display: none;
+}
+
+.now-showing-byline {
+  display: none;
+}
+
+.now-showing.music.youtube .now-showing-byline {
+  order: 2;
+  display: block;
+  overflow-wrap: anywhere;
   font-size: 3.6vw;
   font-weight: 500;
-  line-height: 1.2;
+  line-height: 1.25;
   color: rgba(255, 255, 255, 0.7);
 }
 
-.now-showing-meta:empty {
-  display: none;
+.now-showing-byline b {
+  font-weight: 600;
+  color: #fff;
+}
+
+.now-showing-byline b:not(:empty) + span:not(:empty)::before {
+  content: ' \00b7\00a0';   /* a plain space after the escape would be eaten */
 }
 
 /* Responsive adjustments for smaller screens */

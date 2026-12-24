@@ -172,10 +172,10 @@ the channel a phone uses as a remote. `YouTubeMonitor` runs in its own thread, a
   for many videos and the API leaves those out. That's unofficial too: if the page changes, only those chapters go.
 - Any failure ends as "nothing playing on YouTube", so the wall is Plex-only again.
 
-The kiosk draws it in the music-video layout, with a 16:9 frame instead of the square, the marquee just above it at the same width, and
-with the video's length (`Length 24:02`) and the movie view's end time (`Ends 11:47`) under the bar, which
-music videos don't have. Views and age go under the channel. In a video with chapters, the marks on the bar
-are where they change, and the current one's name is under the bar.
+The kiosk draws it with the music-video layout's parts in an order of its own: the marquee, a 16:9 frame of the
+same width, the bar right under it with the video's length (`Length 24:02`) and the movie view's end time
+(`Ends 11:47`), the title on up to three lines, then the channel, views and age on one. A video with chapters
+has gaps in the bar where they change and a list of five: the last one, the current one highlighted and the next.
 
 ## Display modes
 
