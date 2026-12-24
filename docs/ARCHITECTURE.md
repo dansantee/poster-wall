@@ -156,7 +156,7 @@ the channel a phone uses as a remote. `YouTubeMonitor` runs in its own thread, a
   because each new connection may show a notice on the TV.
 - The app says nothing during steady playback (measured on an Xbox Series X, 2026-12-24), so after
   20 s of silence it's asked with `getNowPlaying`, the only command ever sent. After 50 s without
-  a word it's treated as gone.
+  a word it's treated as gone, or 15 min while paused: a paused app stopped answering for over 2 min.
 - A video takes the wall after 1.5 s, once its title is known (oEmbed), so flipping through
   videos doesn't flash them. The previous one stays up meanwhile, with its bar held.
 - An ad holds the bar where the video was: the times in an ad's messages are the ad's own. An ad can

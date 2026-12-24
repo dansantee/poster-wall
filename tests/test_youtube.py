@@ -265,6 +265,20 @@ def test_an_app_that_stops_answering_leaves_the_wall(monitor, clock):
     assert monitor.snapshot(SCREEN) is None
 
 
+def test_a_paused_video_outlasts_the_apps_silence(monitor, clock):
+    """Measured on the Xbox (2026-12-24): paused, it answered nothing for 2 min 15 s, then everything."""
+    shown(monitor, clock, *now_playing(A, 1, 600))
+    monitor.handle(*state(2, 610))
+    clock.now += 135
+    body = monitor.snapshot(SCREEN)
+    assert (body["state"], body["viewOffset"]) == ("paused", 610000)
+    monitor.handle(*state(1, 610))               # resumed without a nowPlaying first
+    assert monitor.snapshot(SCREEN)["state"] == "playing"
+    monitor.handle(*state(2, 620))
+    clock.now += monitor.paused_stale_after + 1  # the Xbox was turned off
+    assert monitor.snapshot(SCREEN) is None
+
+
 def test_an_aged_out_video_needs_a_fresh_report_to_come_back(monitor, clock):
     shown(monitor, clock, *now_playing(A, 1, 600))
     clock.now += monitor.stale_after + 1

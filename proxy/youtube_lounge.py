@@ -89,7 +89,7 @@ class YouTubeMonitor:
     """
 
     def __init__(self, settings, device_id, settle=1.5, idle_grace=5.0, probe_every=20.0,
-                 stale_after=50.0, offline_poll=10.0, token_max_age=12 * 3600,
+                 stale_after=50.0, paused_stale_after=900.0, offline_poll=10.0, token_max_age=12 * 3600,
                  retry=5.0, max_retry=300.0, clock=time.monotonic, wall=time.time,
                  sleep=time.sleep):
         self._settings = settings
@@ -98,6 +98,7 @@ class YouTubeMonitor:
         self.idle_grace = idle_grace      # "stopped" shows up briefly between a video and its ads
         self.probe_every = probe_every
         self.stale_after = stale_after    # no word from the app for this long: it's gone
+        self.paused_stale_after = paused_stale_after   # a paused app can stop answering for minutes
         self.offline_poll = offline_poll
         self.token_max_age = token_max_age
         self.retry = retry                # after a lost session; doubles up to max_retry
@@ -117,6 +118,10 @@ class YouTubeMonitor:
         self._session = None              # {"sid", "gsessionid", "aid", "offset"}
         self.last_error = None
 
+    def _stale(self):
+        paused = self._current is not None and self._current["state"] == "paused"
+        return self._clock() - self._heard > (self.paused_stale_after if paused else self.stale_after)
+
     # -- what the kiosk sees -----------------------------------------------------------------
     def snapshot(self, screen_id):
         """``screen_id``: the screen configured now. Another one's video is never shown."""
@@ -124,7 +129,7 @@ class YouTubeMonitor:
             now = self._clock()
             cur = self._current
             gone = (cur is None or screen_id != self._screen
-                    or now - self._heard > self.stale_after
+                    or self._stale()
                     or (cur["idle_since"] is not None and now - cur["idle_since"] >= self.idle_grace))
             if gone:
                 self._shown = None
@@ -170,7 +175,7 @@ class YouTubeMonitor:
             return
         lookup = None
         with self._lock:
-            if self._clock() - self._heard > self.stale_after:
+            if self._stale():
                 self._current = None      # too old to resume; the next nowPlaying says what's on
             self._heard = self._clock()
             if name == "nowPlaying":
