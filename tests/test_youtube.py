@@ -426,6 +426,53 @@ def test_chapters_come_from_the_description(description, expected):
     assert youtube_lounge.chapters(description) == [{"at": s * 1000, "title": t} for s, t in expected]
 
 
+def watch_page(*markers, status_code=200):
+    """The part of a watch page that holds the player bar's chapters (as served 2026-12-24)."""
+    bar = {"multiMarkersPlayerBarRenderer": {"visibleOnLoad": {"key": "x"}, "markersMap": list(markers)}}
+    r = FakeResponse(status_code=status_code)
+    r.text = f'<script>var ytInitialData = {json.dumps({"playerBar": bar})};</script><p>"after"'
+    return r
+
+
+def marker(key, *chapters):
+    return {"key": key, "value": {"chapters": [
+        {"chapterRenderer": {"title": title, "timeRangeStartMillis": at}} for at, title in chapters]}}
+
+
+def test_chapters_youtube_made_itself_come_from_the_watch_page(monitor, plex):
+    """Dan, 2026-12-24: Hot Ones had chapters on the TV and none on the wall. The API leaves them out."""
+    plex.route("youtube/v3/videos", video_answer("no times here", viewCount="5"))
+    page = watch_page(
+        {"key": "HEATSEEKER", "value": {"heatmap": {}}},
+        marker("AUTO_CHAPTERS", (0, {"simpleText": "Introduction"}), (96990, {"runs": [{"text": "First "}, {"text": "wings"}]})))
+    already = []        # the views don't wait for the page
+    plex.route("youtube.com/watch", lambda call: already.append(monitor._details[A]["views"]) or page)
+    monitor._api_key = lambda: "the-key"
+    monitor._look_up_details(A)
+    monitor._look_up_details(A)      # a second one, started while the first was still out
+    assert already == [5]
+    assert monitor._details[A]["chapters"] == [{"at": 0, "title": "Introduction"}, {"at": 96990, "title": "First wings"}]
+    call = plex.calls_matching("youtube.com/watch")[0]
+    assert call.params == {"v": A} and "the-key" not in f"{call.url} {call.headers}"
+
+
+def test_the_watch_page_is_not_fetched_when_the_description_has_chapters(monitor, plex):
+    plex.route("youtube/v3/videos", video_answer("0:00 A\n1:00 B\n2:00 C"))
+    monitor._look_up_details(A)
+    assert len(monitor._details[A]["chapters"]) == 3 and not plex.calls_matching("youtube.com/watch")
+
+
+@pytest.mark.parametrize("page", [ConnectionError("down"), watch_page(),
+                                  watch_page(marker("AUTO_CHAPTERS", (0, {"simpleText": "A"})), status_code=429),
+                                  watch_page({"key": "AUTO_CHAPTERS", "value": {"chapters": [{"other": 1}]}})])
+def test_a_watch_page_without_usable_chapters_keeps_the_views(monitor, plex, page):
+    plex.route("youtube/v3/videos", video_answer(viewCount="5"))
+    plex.route("youtube.com/watch", page)
+    monitor._look_up_details(A)
+    assert (monitor._details[A]["views"], monitor._details[A]["chapters"]) == (5, [])
+    assert len(plex.calls_matching("youtube.com/watch")) == 1
+
+
 # --------------------------------------------------------------------------
 # The connection
 # --------------------------------------------------------------------------

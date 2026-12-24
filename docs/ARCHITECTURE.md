@@ -167,8 +167,9 @@ the channel a phone uses as a remote. `YouTubeMonitor` runs in its own thread, a
 - With a `youtubeApiKey`, a second lookup (YouTube Data API `videos.list`, 1 of the free 10,000 units a
   day) adds the views, the publish date and the chapters. A video never waits for it, and without a
   key or an answer those are simply missing. The API has no chapters field, so they're read from the
-  description's timestamps by YouTube's rule: at least three, in order, the first at 0:00. Chapters
-  YouTube generates itself aren't available.
+  description's timestamps by YouTube's rule: at least three, in order, the first at 0:00. When
+  there are none, the video's web page is read for them (`markersMap`), because YouTube generates chapters itself
+  for many videos and the API leaves those out. That's unofficial too: if the page changes, only those chapters go.
 - Any failure ends as "nothing playing on YouTube", so the wall is Plex-only again.
 
 The kiosk draws it in the music-video layout, with a 16:9 frame instead of the square, the marquee just above it at the same width, and

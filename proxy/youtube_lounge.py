@@ -25,6 +25,7 @@ import requests
 API = "https://www.youtube.com/api/lounge"
 OEMBED = "https://www.youtube.com/oembed"
 DATA_API = "https://www.googleapis.com/youtube/v3/videos"
+WATCH = "https://www.youtube.com/watch"
 HTTP_TIMEOUT = (5, 10)          # connect, read
 STREAM_TIMEOUT = (5, 60)        # YouTube's own keepalives can be 2 min apart; probe() fills in
 MAX_MESSAGE = 1_000_000
@@ -93,7 +94,7 @@ CHAPTER = re.compile(rf"\W*({STAMP})(?:\s*[-–—]\s*{STAMP})?(.*)")
 
 def chapters(description):
     """``[{"at": ms, "title"}]`` from a description's timestamps, by YouTube's own rule: at least
-    three, in order, the first at 0:00. The API has no field for chapters."""
+    three, in order, the first at 0:00. The API has no field for chapters; see page_chapters()."""
     found = []
     for line in description.splitlines():
         m = CHAPTER.match(line)
@@ -106,6 +107,24 @@ def chapters(description):
                 break                     # past the list: some other note with a time in it
             found.append({"at": seconds * 1000, "title": title})
     return found if len(found) >= 3 and found[0]["at"] == 0 else []
+
+
+def page_chapters(video_id):
+    """The chapters on the video's web page, which has the ones YouTube makes itself. Unofficial."""
+    r = requests.get(WATCH, params={"v": video_id}, headers={"Accept-Language": "en-US"},
+                     timeout=HTTP_TIMEOUT)
+    page = r.text if r.ok else ""
+    start = page.find('"markersMap":')
+    if start < 0:
+        return []
+    markers, _ = json.JSONDecoder().raw_decode(page[start:].split(":", 1)[1].lstrip())
+    for marker in markers:
+        found = [c["chapterRenderer"] for c in marker.get("value", {}).get("chapters", [])]
+        if found:
+            return [{"at": int(c["timeRangeStartMillis"]),
+                     "title": c["title"].get("simpleText") or "".join(r["text"] for r in c["title"]["runs"])}
+                    for c in found]
+    return []
 
 
 class YouTubeMonitor:
@@ -327,7 +346,18 @@ class YouTubeMonitor:
             self.last_error = f"details: {type(e).__name__}"
             return
         with self._lock:
+            if video_id in self._details:
+                return                        # flipping back to a video can start a second lookup
             self._details = self._trimmed(self._details)
+            self._details[video_id] = found
+        if found["chapters"]:
+            return
+        try:
+            found = {**found, "chapters": page_chapters(video_id)}
+        except Exception as e:
+            self.last_error = f"chapters: {type(e).__name__}"
+            return
+        with self._lock:
             self._details[video_id] = found
 
     def _trimmed(self, cache):
