@@ -126,6 +126,17 @@ def test_an_ad_holds_the_video_where_it_was(monitor, clock, ad):
     assert monitor.snapshot(SCREEN)["state"] == "playing"
 
 
+def test_an_ad_break_never_lends_the_video_its_times(monitor, clock):
+    """The Xbox's messages around two ads in a row: "stopped" (-1) carries the ad's length too."""
+    shown(monitor, clock, *now_playing(A, 1, 600))
+    for message in [state(-1, 0, 6.041), ("adPlaying", [{"currentTime": "0", "duration": "6.041", "adState": "-1"}]),
+                    state(1081, 0, 6.041), now_playing(A, 1081, 0.746, 6.041), state(1081, 0, 15),
+                    state(-1, 0, 15.001), state(1081, 0, 15.001)]:
+        monitor.handle(*message)
+        body = monitor.snapshot(SCREEN)
+        assert (body["state"], body["viewOffset"], body["duration"]) == ("buffering", 601500, 1631000)
+
+
 def test_the_brief_stop_after_a_skipped_ad_keeps_the_wall(monitor, clock):
     shown(monitor, clock, *now_playing(A, 1, 600))
     monitor.handle(*state(-1, 608))

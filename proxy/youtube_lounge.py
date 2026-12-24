@@ -31,9 +31,8 @@ MAX_MESSAGE = 1_000_000
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 
 # YouTube's player states
-PLAYING, PAUSED, BUFFERING = 1, 2, 3
+PLAYING, PAUSED, BUFFERING = 1, 2, 3   # -1, 0 and 5: not started, ended, cued
 AD_STATE, AD_SKIPPED = 1081, 1082
-SHOWN_STATES = (PLAYING, PAUSED, BUFFERING, AD_SKIPPED)   # -1, 0, 5: not started, ended, cued
 
 
 class PairingRejected(Exception):
@@ -196,15 +195,15 @@ class YouTubeMonitor:
             code = int(data.get("state"))
         except (TypeError, ValueError):
             code = None
-        if code == AD_STATE:              # the times are the ad's: hold the video where it was
+        if code not in (PLAYING, PAUSED, BUFFERING):
+            # Around an ad the times are the ad's, "stopped" included: hold the video where it was
             self._freeze(video)
-            video["idle_since"] = None
-            return
-        if code not in SHOWN_STATES:      # idle, or a state this doesn't know
-            if video["idle_since"] is None:
+            if code in (AD_STATE, AD_SKIPPED):
+                video["idle_since"] = None
+            elif video["idle_since"] is None:   # idle, or a state this doesn't know
                 video["idle_since"] = self._clock()
-        else:
-            video["idle_since"] = None
+            return
+        video["idle_since"] = None
         video["state"] = {PLAYING: "playing", PAUSED: "paused"}.get(code, "buffering")
         if "currentTime" in data:
             video["offset"] = _ms(data["currentTime"])
