@@ -24,6 +24,7 @@ import requests
 
 API = "https://www.youtube.com/api/lounge"
 OEMBED = "https://www.youtube.com/oembed"
+DATA_API = "https://www.googleapis.com/youtube/v3/videos"
 HTTP_TIMEOUT = (5, 10)          # connect, read
 STREAM_TIMEOUT = (5, 60)        # YouTube's own keepalives can be 2 min apart; probe() fills in
 MAX_MESSAGE = 1_000_000
@@ -33,6 +34,9 @@ VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 # YouTube's player states
 PLAYING, PAUSED, BUFFERING = 1, 2, 3   # -1, 0 and 5: not started, ended, cued
 AD_STATE, AD_SKIPPED = 1081, 1082
+
+
+NO_DETAILS = {"views": None, "publishedAt": None, "chapters": []}
 
 
 class PairingRejected(Exception):
@@ -82,18 +86,42 @@ def _same(length, other):
     return abs(length - other) <= 1000
 
 
+STAMP = r"(?:\d{1,2}:[0-5]?\d|\d{1,3}):[0-5]\d(?!\d|:\d)"     # 1:15:00, or 75:00
+# "0:00 Intro", "- (1:02:03) Intro", "0:00 - 1:30 Intro"
+CHAPTER = re.compile(rf"\W*({STAMP})(?:\s*[-–—]\s*{STAMP})?(.*)")
+
+
+def chapters(description):
+    """``[{"at": ms, "title"}]`` from a description's timestamps, by YouTube's own rule: at least
+    three, in order, the first at 0:00. The API has no field for chapters."""
+    found = []
+    for line in description.splitlines():
+        m = CHAPTER.match(line)
+        title = m and m.group(2).lstrip(" \t-–—:|.)]>•").strip()
+        if title:
+            seconds = 0
+            for part in m.group(1).split(":"):
+                seconds = seconds * 60 + int(part)
+            if found and seconds * 1000 <= found[-1]["at"]:
+                break                     # past the list: some other note with a time in it
+            found.append({"at": seconds * 1000, "title": title})
+    return found if len(found) >= 3 and found[0]["at"] == 0 else []
+
+
 class YouTubeMonitor:
     """Follows one paired screen; ``snapshot()`` is its /api/now-playing body, or ``None``.
 
     ``settings()`` returns the screen id, or ``None`` when YouTube is off or unpaired.
+    ``api_key()`` returns a YouTube Data API key; without one there are no views, age or chapters.
     """
 
-    def __init__(self, settings, device_id, settle=1.5, idle_grace=5.0, probe_every=20.0,
+    def __init__(self, settings, device_id, api_key=lambda: None, settle=1.5, idle_grace=5.0, probe_every=20.0,
                  stale_after=50.0, paused_stale_after=900.0, offline_poll=10.0, token_max_age=12 * 3600,
                  retry=5.0, max_retry=300.0, clock=time.monotonic, wall=time.time,
                  sleep=time.sleep):
         self._settings = settings
         self._device_id = device_id
+        self._api_key = api_key
         self.settle = settle              # a video must stay on this long to take the wall
         self.idle_grace = idle_grace      # "stopped" shows up briefly between a video and its ads
         self.probe_every = probe_every
@@ -114,6 +142,7 @@ class YouTubeMonitor:
         self._screen = None               # the screen id all of this is about
         self._short_sessions = 0          # lost in a row soon after connecting
         self._titles = {}                 # video id -> (title, channel); ("", "") if the lookup failed
+        self._details = {}                # video id -> views, publishedAt, chapters; failures aren't kept
         self._token = None                # (screen id, lounge token, fetched at)
         self._session = None              # {"sid", "gsessionid", "aid", "offset"}
         self.last_error = None
@@ -161,6 +190,7 @@ class YouTubeMonitor:
             "artist": channel,
             "trackTitle": title,
             "displayTitle": title,
+            **self._details.get(video["id"], NO_DETAILS),
             "facts": [],
             "upNext": [],
             "upNextPending": False,
@@ -173,7 +203,7 @@ class YouTubeMonitor:
             raise SessionEnded("the screen disconnected")
         if name not in ("nowPlaying", "onStateChange", "adPlaying"):
             return
-        lookup = None
+        lookup = details = None
         with self._lock:
             if self._stale():
                 self._current = None      # too old to resume; the next nowPlaying says what's on
@@ -195,6 +225,8 @@ class YouTubeMonitor:
                     if not any(self._titles.get(video_id, ())):
                         self._titles.pop(video_id, None)
                         lookup = video_id
+                    if video_id not in self._details:
+                        details = video_id
             if self._current is not None:
                 if name == "adPlaying":
                     self._ad(self._current, _ms(data.get("duration")))
@@ -202,6 +234,8 @@ class YouTubeMonitor:
                     self._update(self._current, data, answer=name == "nowPlaying")
         if lookup:
             threading.Thread(target=self._look_up_title, args=(lookup,), daemon=True).start()
+        if details and self._api_key():
+            threading.Thread(target=self._look_up_details, args=(details,), daemon=True).start()
 
     def _ad(self, video, length):
         """An ad is on: hold the video, and undo times just taken from the ad's first messages."""
@@ -275,10 +309,32 @@ class YouTubeMonitor:
         except Exception as e:
             self.last_error = f"title: {e}"
         with self._lock:
-            if len(self._titles) > 200:
-                in_use = {v["id"] for v in (self._current, self._shown) if v}
-                self._titles = {k: t for k, t in self._titles.items() if k in in_use}
+            self._titles = self._trimmed(self._titles)
             self._titles[video_id] = (title, channel)
+
+    def _look_up_details(self, video_id):
+        """Extras only: the video never waits for them, and a failure just leaves them out."""
+        try:
+            # The key goes in a header, so no error message or log can carry it in a URL
+            r = requests.get(DATA_API, params={"part": "snippet,statistics", "id": video_id},
+                             headers={"X-Goog-Api-Key": self._api_key()}, timeout=HTTP_TIMEOUT)
+            video = r.json()["items"][0]      # a refusal has no items either
+            views = video.get("statistics", {}).get("viewCount")     # a channel can hide it
+            found = {"views": int(views) if views is not None else None,
+                     "publishedAt": video["snippet"].get("publishedAt"),
+                     "chapters": chapters(video["snippet"].get("description") or "")}
+        except Exception as e:
+            self.last_error = f"details: {type(e).__name__}"
+            return
+        with self._lock:
+            self._details = self._trimmed(self._details)
+            self._details[video_id] = found
+
+    def _trimmed(self, cache):
+        if len(cache) <= 200:
+            return cache
+        in_use = {v["id"] for v in (self._current, self._shown) if v}
+        return {k: v for k, v in cache.items() if k in in_use}
 
     def _clear(self):
         with self._lock:

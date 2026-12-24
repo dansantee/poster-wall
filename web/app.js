@@ -1258,7 +1258,8 @@
       reported: offset,
       at: anchorAt,
       duration: Number(data.duration) || 0,
-      progress: Number(data.progress) || 0
+      progress: Number(data.progress) || 0,
+      chapters: data.source === 'youtube' && Array.isArray(data.chapters) ? data.chapters : []
     };
     // Music videos only: a TV play queue (the show's next episodes) made backing out of an
     // episode hold the loading look for 8 s (Dan, 2026-09-30). The cost: an auto-played next
@@ -1268,6 +1269,9 @@
     // Here, not with the title: a new YouTube video's duration can arrive after it
     const whatEl = document.getElementById('nowShowingWhat');
     if (whatEl && data.source === 'youtube') whatEl.textContent = lengthText(playback.duration);
+    // Likewise: the views, age and chapters are looked up separately
+    const metaEl = document.getElementById('nowShowingMeta');
+    if (metaEl) metaEl.textContent = data.source === 'youtube' ? videoMetaText(data, Date.now()) : '';
     const nowShowing = document.getElementById('nowShowing');
     if (nowShowing) {
       // YouTube reports ads and buffering as they happen, so it gets the waiting look for them
@@ -1299,6 +1303,7 @@
     if (bar && playback) bar.style.width = `${progressPercent()}%`;
     renderEndsAt();
     renderFactMarks();
+    renderChapter();
     updatePopup();
   }
 
@@ -1317,6 +1322,42 @@
     const total = Math.floor(ms / 1000), h = Math.floor(total / 3600), m = Math.floor(total / 60) % 60;
     const pad = n => String(n).padStart(2, '0');
     return `Length ${h ? `${h}:${pad(m)}` : m}:${pad(total % 60)}`;
+  }
+
+  // YouTube, under the channel: "48K views · 1 month ago" (Dan, 2026-12-24)
+  function videoMetaText(data, now) {
+    const count = n => new Intl.NumberFormat('en-US', { notation: 'compact' }).format(n);
+    const views = typeof data.views === 'number' ? `${count(data.views)} view${data.views === 1 ? '' : 's'}` : '';
+    return [views, agoText(now - Date.parse(data.publishedAt))].filter(Boolean).join(' · ');
+  }
+
+  function agoText(ms) {
+    if (!(ms >= 0)) return '';   // also an unknown date
+    const minutes = ms / 60000;
+    for (const [unit, length] of [['year', 525600], ['month', 43200], ['week', 10080], ['day', 1440],
+                                  ['hour', 60], ['minute', 1]]) {
+      const n = Math.floor(minutes / length);
+      if (n) return `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+    }
+    return 'just now';
+  }
+
+  // The chapter playing now, in the space under the bar. Empty for a video without any.
+  function chapterAt(chapters, position) {
+    return chapters.filter(c => position >= c.at).pop();
+  }
+
+  let chapterShown = '';   // redrawn only on change, or its scroll would restart every tick
+  function renderChapter() {
+    const el = document.getElementById('nowShowingChapter');
+    if (!el || !playback) return;
+    // No length yet (an ad before the video): where it starts or resumes isn't known either
+    const chapter = playback.duration ? chapterAt(playback.chapters, positionMs()) : null;
+    const key = chapter ? `${playback.key}|${chapter.at}|${chapter.title}` : '';
+    if (key === chapterShown) return;
+    chapterShown = key;
+    el.hidden = !chapter;
+    setScrollingText(el, chapter ? chapter.title : '');
   }
 
   // A 12-hour clock without AM/PM ("Ends 11:47"), whatever the browser's locale: the Pi's
@@ -1410,7 +1451,10 @@
     const nowShowing = document.getElementById('nowShowing');
     if (!el || !nowShowing) return;
     const music = nowShowing.classList.contains('music') && playback;
-    const times = music ? factMarkTimes(playback.duration, popupFacts, popupTiming) : [];
+    // YouTube videos have no facts; their marks are where the chapters change
+    const times = !music ? [] : playback.chapters.length
+      ? playback.chapters.map(c => c.at).filter(at => at > 0 && at < playback.duration)
+      : factMarkTimes(playback.duration, popupFacts, popupTiming);
     const key = music ? `${playback.key}|${playback.duration}|${times.join(',')}` : '';
     if (key !== factMarksFor) {
       factMarksFor = key;

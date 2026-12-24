@@ -395,7 +395,7 @@ def _run_js(source, names, calls, prelude="", setup="", path=APP_JS):
     body = source(path)
     parts = []
     for name in names:
-        m = re.search(r"\n  (const %s = [^\n]*\n)" % re.escape(name), body) or \
+        m = re.search(r"\n  ((?:const|let) %s = [^\n]*\n)" % re.escape(name), body) or \
             re.search(r"\n  ((?:async )?function %s\(.*?\n  \}\n)" % re.escape(name), body, re.S)
         assert m, "app.js has no " + name
         parts.append(m.group(1))
@@ -973,6 +973,84 @@ function run(source, ...durations) {
     ], prelude=prelude)
     assert out == [["", "Length 24:02"], ["Length 3:45"], ["before"],
                    "Length 0:45", "Length 3:45", "Length 1:00:00", "Length 11:11:11", ""]
+
+
+@needs_node
+def test_youtube_shows_views_and_age(source):
+    """Dan, 2026-12-24: under the channel name. They can arrive after the video, or never."""
+    prelude = """
+const nowPlayingKey = d => d.ratingKey;
+const resetPopups = () => {}, adoptLateFacts = () => {}, renderUpNext = () => {}, renderProgress = () => {};
+const positionMs = () => 0;
+const meta = { textContent: 'before' };
+const document = { getElementById: id => id === 'nowShowingMeta' ? meta : null };
+const PROGRESS_TICK_MS = 250;
+let playback = null, progressTimer = 1, queueHasMore = false;
+const now = Date.parse('2026-12-24T12:00:00Z');
+function run(source, details) {
+  meta.textContent = 'before';
+  applyPlayback({ ratingKey: 'k', viewOffset: 0, offsetAt: 1000, source, ...details }, false);
+  return meta.textContent;
+}
+"""
+    day = 86400000
+    out = _run_js(source, ["videoMetaText", "agoText", "applyPlayback"], [
+        "run('youtube', { views: 48312 })",
+        "run('youtube', { views: null, publishedAt: null })",
+        "run(undefined, { views: 5 })",
+        "videoMetaText({ views: 48312, publishedAt: '2026-11-20T15:00:00Z' }, now)",
+        "videoMetaText({ views: 1, publishedAt: null }, now)",
+        "videoMetaText({ views: 1234567890, publishedAt: '2026-12-24T11:59:50Z' }, now)",
+        "videoMetaText({ views: null, publishedAt: '2024-01-01T00:00:00Z' }, now)",
+        f"[1, 6, 7, 29, 30, 364, 365].map(d => agoText(d * {day}))",
+        "[5 * 60000, 60 * 60000, -1].map(agoText)",
+    ], prelude=prelude)
+    assert out == ["48K views", "", "", "48K views \u00b7 1 month ago", "1 view", "1.2B views \u00b7 just now",
+                   "2 years ago",
+                   ["1 day ago", "6 days ago", "1 week ago", "4 weeks ago", "1 month ago", "12 months ago",
+                    "1 year ago"],
+                   ["5 minutes ago", "1 hour ago", ""]]
+
+
+@needs_node
+def test_youtube_shows_the_current_chapter_and_marks_the_changes(source):
+    """Dan, 2026-12-24: the chapter's name under the bar, a mark on the bar where each one starts."""
+    prelude = """
+let posNow = 0, drawn = 0, playback = null, popupFacts = [], popupTiming = {}, factMarksFor = '';
+const positionMs = () => posNow;
+const factMarkTimes = () => [777];
+const setScrollingText = (el, text) => { drawn++; el.text = text; };
+const chapter = { hidden: true, text: '' };
+const marks = { innerHTML: '', children: [] };
+const nowShowing = { classList: { contains: () => true } };
+const document = { getElementById: id => ({ nowShowingChapter: chapter, nowShowingMarks: marks, nowShowing })[id] };
+const three = [{ at: 0, title: 'Intro' }, { at: 60000, title: 'Middle' }, { at: 120000, title: 'End' }];
+function at(chapters, position, key = 'a', duration = 180000) {
+  playback = { key, chapters, duration }; posNow = position;
+  renderChapter();
+  return [chapter.hidden, chapter.text, drawn];
+}
+function markTimes(chapters, duration) {
+  playback = { key: 'a', chapters, duration }; factMarksFor = '';
+  renderFactMarks();
+  return [...marks.innerHTML.matchAll(/data-at="(\\d+)"/g)].map(m => Number(m[1]));
+}
+"""
+    out = _run_js(source, ["chapterAt", "chapterShown", "renderChapter", "renderFactMarks"], [
+        "at(three, 0)", "at(three, 59999)", "at(three, 60000)", "at(three, 10)",    # a seek back
+        "at([], 10)", "at(three, 10, 'b')",
+        "markTimes(three, 180000)", "markTimes(three, 100000)", "markTimes([], 180000)",
+        "at(three, 0, 'c', 0)",    # an ad before a resumed video: where it resumes isn't known yet
+    ], prelude=prelude)
+    assert out[:6] == [[False, "Intro", 1], [False, "Intro", 1], [False, "Middle", 2], [False, "Intro", 3],
+                       [True, "", 4], [False, "Intro", 5]]
+    assert out[6:9] == [[60000, 120000], [60000], [777]]   # none at 0:00; music keeps its facts
+    assert out[9] == [True, "", 6]
+    app_js, css = source(APP_JS), source(STYLES_CSS)
+    assert re.search(r"function renderProgress\(\) \{(?:(?!\n  \}\n).)*renderChapter\(\);", app_js, re.S)
+    assert "chapters: data.source === 'youtube' && Array.isArray(data.chapters) ? data.chapters : []" in app_js
+    assert re.search(r"(?m)^\.now-showing-chapter \{\s*display: none;", css)
+    assert re.search(r"\.now-showing\.music\.youtube \.now-showing-chapter\[hidden\] \{\s*display: none;", css)
 
 
 def test_both_save_paths_store_the_youtube_pairing(source):

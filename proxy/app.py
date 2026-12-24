@@ -163,7 +163,9 @@ def cfg_get():
     config['ip'] = lan_ip()
     config['configured'] = is_configured(config)
     # Whoever has the screen id can control that YouTube app, and no page needs it back
-    config['youtubePaired'] = bool(config.pop('youtubeScreenId', None))
+    config['youtubePaired'] = bool(config.get('youtubeScreenId'))
+    for key in SECRET_CFG_KEYS:
+        config.pop(key, None)
     
     # Add default transition settings if not present
     config.setdefault('posterTransitions', False)
@@ -183,10 +185,11 @@ def cfg_put():
         # Computed on every GET; never stored (the settings page re-saves the whole document)
         for key in COMPUTED_CFG_KEYS:
             cfg.pop(key, None)
-        # GET leaves the YouTube pairing out, so a save without one keeps it
-        paired = load_cfg().get('youtubeScreenId')
-        if paired and 'youtubeScreenId' not in cfg:
-            cfg['youtubeScreenId'] = paired
+        # GET leaves the YouTube pairing and API key out, so a save without them keeps them
+        stored = load_cfg()
+        for key in SECRET_CFG_KEYS:
+            if stored.get(key) and key not in cfg:
+                cfg[key] = stored[key]
         # minimal normalization
         if 'plexUrl' in cfg and isinstance(cfg['plexUrl'], str) and cfg['plexUrl'] and not cfg['plexUrl'].startswith(('http://','https://')):
             cfg['plexUrl'] = 'http://' + cfg['plexUrl']
@@ -200,6 +203,7 @@ def cfg_put():
 # plex.tv/link), picks a server and the libraries to show, and finds the players to watch,
 # so nobody has to dig a token out of XML or look up section IDs and IP addresses.
 COMPUTED_CFG_KEYS = ('hostname', 'ip', 'configured', 'youtubePaired')
+SECRET_CFG_KEYS = ('youtubeScreenId', 'youtubeApiKey')   # stored, never given out
 PLEX_TV = 'https://plex.tv/api/v2'
 PLEX_LINK_URL = 'https://plex.tv/link'
 CONNECT_TIMEOUT = 3.0
@@ -1098,6 +1102,7 @@ if __name__ == '__main__':
                                             queue_fetch=monitor_queue)
     MONITOR.start()
     YOUTUBE = youtube_lounge.YouTubeMonitor(settings=youtube_settings,
+                                            api_key=lambda: load_cfg().get('youtubeApiKey'),
                                             device_id=str(uuid.uuid5(uuid.NAMESPACE_DNS, plex_client_id())))
     YOUTUBE.start()
     app.run(host='0.0.0.0', port=8811, threaded=True)

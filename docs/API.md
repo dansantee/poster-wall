@@ -88,7 +88,7 @@ direct deploy the commit is unchanged but `dirty` is `true`.
 
 ## `GET /api/config`
 
-Returns `config.json`, minus `youtubeScreenId`, plus things the file may not contain:
+Returns `config.json`, minus `youtubeScreenId` and `youtubeApiKey`, plus things the file may not contain:
 
 - `hostname`, `ip` and `configured`: always computed. `ip` is the Pi's LAN address.
   `configured` is true when a Plex URL and a token are set, in the file or the environment.
@@ -116,7 +116,7 @@ Body: a JSON object. Replaces the file wholesale.
 | `400 {"error": "…"}` | Body is not parseable JSON |
 | `403 {"error": "forbidden"}` | `PW_ADMIN_KEY` is set and `X-Admin-Key` does not match |
 
-A body without `youtubeScreenId` keeps the stored one, since `GET` leaves it out.
+A body without `youtubeScreenId` or `youtubeApiKey` keeps the stored one, since `GET` leaves them out.
 
 The computed keys (`hostname`, `ip`, `configured`, `youtubePaired`) are dropped before saving, since the
 settings page re-sends the whole document it loaded. The only other normalisation is on
@@ -409,7 +409,9 @@ YouTube app's video whenever Plex has nothing playing, including when no `plexDe
 Plex can't be reached. (The kiosk itself still needs Plex to start: the poster rotation comes first.) Only the service does this (`YOUTUBE` in `app.py`). The body has the fields the
 music-video layout uses, plus `"source": "youtube"`: `mediaType` is `musicvideo`, `artist` is the
 channel, `trackTitle`/`displayTitle` the full video title, `ratingKey` is `youtube:<video id>`, and
-`facts`/`upNext` are empty. During an ad, `state` is `buffering` and `viewOffset` stays where the
+`facts`/`upNext` are empty. `views` (a number), `publishedAt` (ISO 8601) and `chapters`
+(`[{"at": ms, "title": "…"}]`) are filled in when a `youtubeApiKey` is stored and its lookup has answered,
+otherwise `null`, `null` and `[]`. During an ad, `state` is `buffering` and `viewOffset` stays where the
 video was.
 
 ### `POST /api/youtube/pair`

@@ -164,11 +164,17 @@ the channel a phone uses as a remote. `YouTubeMonitor` runs in its own thread, a
   shorter, is only believed when the app, asked 5 s later, still says so, and times taken
   just before an ad announced itself are undone. Ads and buffering dim the art and show the waiting spinner.
 - "Stopped" has to last 5 s, because it also shows up for ~2.5 s after a skipped ad.
+- With a `youtubeApiKey`, a second lookup (YouTube Data API `videos.list`, 1 of the free 10,000 units a
+  day) adds the views, the publish date and the chapters. A video never waits for it, and without a
+  key or an answer those are simply missing. The API has no chapters field, so they're read from the
+  description's timestamps by YouTube's rule: at least three, in order, the first at 0:00. Chapters
+  YouTube generates itself aren't available.
 - Any failure ends as "nothing playing on YouTube", so the wall is Plex-only again.
 
 The kiosk draws it in the music-video layout, with a 16:9 frame instead of the square, the marquee just above it at the same width, and
 with the video's length (`Length 24:02`) and the movie view's end time (`Ends 11:47`) under the bar, which
-music videos don't have.
+music videos don't have. Views and age go under the channel. In a video with chapters, the marks on the bar
+are where they change, and the current one's name is under the bar.
 
 ## Display modes
 

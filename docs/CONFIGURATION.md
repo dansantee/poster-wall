@@ -61,6 +61,7 @@ and read the `key` attribute of each `Directory`.
 | --- | --- | --- | --- |
 | `youtubeEnabled` | boolean | `false` | Show what the paired YouTube app is playing whenever Plex isn't playing. Takes effect right away for a video that's on; the kiosk picks up the change by itself while posters show. |
 | `youtubeScreenId` | string | `""` | The paired app's lasting id, filled in by **Pair** in the settings page's YouTube section from the app's TV code. Whoever has it can follow and control that app, so `GET /api/config` never returns it (it reports `youtubePaired`), and a save without it keeps the stored one. YouTube can revoke it, and resetting the app may change it; then pair again. One app at a time. |
+| `youtubeApiKey` | string | `""` | Optional YouTube Data API v3 key, for a video's views, age and chapters. There's no field for it on the settings page: add it with `PUT /api/config` (the whole document plus this key) or in `config.json`. `GET /api/config` never returns it, and a save without it keeps the stored one. |
 
 ## Rotation
 

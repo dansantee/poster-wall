@@ -350,6 +350,83 @@ def test_trimming_the_title_cache_keeps_the_current_video(clock, plex):
 
 
 # --------------------------------------------------------------------------
+# Views, age and chapters (YouTube Data API)
+# --------------------------------------------------------------------------
+def video_answer(description="", **statistics):
+    return FakeResponse({"items": [{"snippet": {"publishedAt": "2026-11-20T15:00:00Z", "description": description},
+                                    "statistics": statistics}]})
+
+
+def test_views_age_and_chapters_are_added_when_they_arrive(monitor, clock, plex):
+    plex.route("youtube/v3/videos", video_answer("0:00 Intro\n1:30 Middle\n10:05 End", viewCount="48312"))
+    body = shown(monitor, clock, *now_playing(A, 1, 0))
+    assert (body["views"], body["publishedAt"], body["chapters"]) == (None, None, [])   # not waited for
+    monitor._api_key = lambda: "the-key"
+    monitor._look_up_details(A)
+    body = monitor.snapshot(SCREEN)
+    assert (body["views"], body["publishedAt"]) == (48312, "2026-11-20T15:00:00Z")
+    assert body["chapters"] == [{"at": 0, "title": "Intro"}, {"at": 90000, "title": "Middle"},
+                                {"at": 605000, "title": "End"}]
+    call = plex.calls[-1]
+    assert call.headers["X-Goog-Api-Key"] == "the-key" and "the-key" not in f"{call.url} {call.params}"
+
+
+def test_hidden_views_are_left_out(monitor, plex):
+    plex.route("youtube/v3/videos", video_answer())
+    monitor._look_up_details(A)
+    assert monitor._details[A] == {"views": None, "publishedAt": "2026-11-20T15:00:00Z", "chapters": []}
+
+
+@pytest.mark.parametrize("answer", [FakeResponse({"error": {}}, status_code=403), FakeResponse({"items": []})])
+def test_a_failed_details_lookup_changes_nothing_and_is_tried_again(monitor, clock, plex, answer):
+    plex.route("youtube/v3/videos", answer)
+    monitor._look_up_details(A)
+    body = shown(monitor, clock, *now_playing(A, 1, 0))
+    assert (body["title"], body["views"], body["chapters"]) == ("Video A", None, [])
+    assert A not in monitor._details
+
+
+@pytest.mark.parametrize("key, answer, asked", [
+    ("k", video_answer("", viewCount="5"), 1),       # kept for next time
+    ("k", FakeResponse(status_code=403), 2),         # a failure isn't
+    (None, video_answer(), 0),
+])
+def test_details_are_looked_up_in_the_background_and_only_with_a_key(monitor, monkeypatch, plex, key, answer, asked):
+    started = []
+    monkeypatch.setattr(youtube_lounge.threading, "Thread", lambda target, args, daemon: type(
+        "T", (), {"start": lambda s: started.append(lambda: target(*args))})())
+    plex.route("youtube/v3/videos", answer)
+    monitor._api_key = lambda: key
+    monitor._details[B] = youtube_lounge.NO_DETAILS
+    for _ in range(2):
+        before = len(plex.calls)
+        monitor.handle(*now_playing(A, 1, 0))
+        monitor.handle(*now_playing(A, 1, 5))        # same video: no second lookup
+        assert len(started) <= 1 and len(plex.calls) == before      # and not on this thread
+        while started:
+            started.pop()()
+        monitor.handle(*now_playing(B, 1, 0))
+    assert len(plex.calls_matching("youtube/v3/videos")) == asked
+
+
+@pytest.mark.parametrize("description, expected", [
+    ("Links\n0:00 Intro\n1:02 - Two\n1:01:05 Three\nBye", [(0, "Intro"), (62, "Two"), (3665, "Three")]),
+    ("(00:00) A\n\u2022 [2:00] (B) side\n4:00 | C", [(0, "A"), (120, "(B) side"), (240, "C")]),
+    ("0:00 - 1:30 A\n1:30 \u2013 2:00 B\n2:00 - 3:00 C", [(0, "A"), (90, "B"), (120, "C")]),
+    ("0:00 A\n1:00 B\n2:00 C\nNotes\n0:40 a correction", [(0, "A"), (60, "B"), (120, "C")]),
+    ("0:00: A\n1:00: B\n1:00:00: C", [(0, "A"), (60, "B"), (3600, "C")]),
+    ("0:00 A\n45:00 B\n75:00 C\n120:30 D", [(0, "A"), (2700, "B"), (4500, "C"), (7230, "D")]),
+    ("0:00 A\n0:75 no such time\n1:00 B\n2:00 C", [(0, "A"), (60, "B"), (120, "C")]),
+    ("0:00 A\n1:00 B", []),                          # YouTube wants three
+    ("0:10 A\n1:00 B\n2:00 C", []),                 # and the first at 0:00
+    ("0:00\nA\n1:00\nB\n2:00\nC", []),           # no names on the lines
+    ("", []),
+])
+def test_chapters_come_from_the_description(description, expected):
+    assert youtube_lounge.chapters(description) == [{"at": s * 1000, "title": t} for s, t in expected]
+
+
+# --------------------------------------------------------------------------
 # The connection
 # --------------------------------------------------------------------------
 def test_message_batches():
@@ -640,6 +717,16 @@ def test_the_screen_id_is_never_given_out_and_survives_a_save(client, write_cfg,
     assert read_cfg()["youtubeScreenId"] == "secret" and "youtubePaired" not in read_cfg()
     client.put("/api/config", json={"youtubeScreenId": "new"})
     assert read_cfg()["youtubeScreenId"] == "new"
+
+
+def test_the_api_key_is_never_given_out_and_survives_a_save(client, write_cfg, read_cfg):
+    write_cfg(youtubeApiKey="secret")
+    r = client.get("/api/config")
+    assert "secret" not in r.get_data(as_text=True) and "youtubeApiKey" not in r.get_json()
+    client.put("/api/config", json={**r.get_json(), "rotateSec": 30})
+    assert read_cfg()["youtubeApiKey"] == "secret"
+    client.put("/api/config", json={"youtubeApiKey": ""})
+    assert read_cfg()["youtubeApiKey"] == ""
 
 
 @pytest.mark.parametrize("body", [{}, {"code": "123"}, {"code": "abcdefghijkl"}, ["x"]])

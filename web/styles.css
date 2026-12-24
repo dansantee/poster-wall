@@ -1080,8 +1080,33 @@ input, textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #293
   color: inherit;
 }
 
+/* YouTube: the chapter playing now (Dan, 2026-12-24). A little smaller than the title, so most
+   names fit without scrolling. Takes no space in a video without chapters. */
+.now-showing-chapter {
+  display: none;
+}
+
+.now-showing.music.youtube .now-showing-chapter {
+  order: 5;
+  display: block;
+  flex: 0 0 auto;
+  margin: 3.5vh 5vw 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: 'Montserrat', system-ui, sans-serif;
+  font-size: 6vw;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #fff;
+}
+
+.now-showing.music.youtube .now-showing-chapter[hidden] {
+  display: none;
+}
+
 /* Where the fun facts will pop up, YouTube-style (app.js renderFactMarks): a line per bubble,
-   bright ahead of the playhead and faded once passed. Music only; the facts are music only. */
+   bright ahead of the playhead and faded once passed. On a YouTube video, where its chapters
+   change. */
 .now-showing-marks {
   display: none;
 }
@@ -1294,6 +1319,19 @@ input, textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #293
   font-weight: 500;
   line-height: 1.15;
   color: rgba(255, 255, 255, 0.7);
+}
+
+/* YouTube's views and age, under the channel; empty for everything else */
+.now-showing-meta {
+  order: 3;
+  font-size: 3.6vw;
+  font-weight: 500;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.now-showing-meta:empty {
+  display: none;
 }
 
 /* Responsive adjustments for smaller screens */
