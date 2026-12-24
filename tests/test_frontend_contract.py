@@ -933,15 +933,46 @@ def test_youtube_shows_when_the_video_ends(source):
     """Dan, 2026-12-24: the movie view's end time, under the YouTube bar. Music videos stay without."""
     css = source(STYLES_CSS)
     details = re.search(r"\.now-showing\.music\.youtube \.now-showing-details \{([^}]*)\}", css).group(1)
-    assert "display: flex;" in details and "order: 4;" in details
+    assert "display: flex;" in details and "order: 4;" in details and "justify-content: space-between;" in details
     what = re.search(r"\.now-showing\.music\.youtube \.now-showing-what \{([^}]*)\}", css).group(1)
-    assert "display: none;" in what
+    assert "overflow: visible;" in what and "display" not in what   # hidden cut off the "g" of "Length"
     # after the bar, and in a colour that reads on any art's background, not the art's accent
+    assert "color: #fff;" in details
     bar = re.search(r"\.now-showing\.music \.now-showing-progress \{([^}]*)\}", css).group(1)
     assert "order: 3;" in bar
     ends = re.search(r"\.now-showing\.music\.youtube \.now-showing-ends \{([^}]*)\}", css).group(1)
-    assert "color: #fff;" in ends and "display" not in ends
+    assert "color: inherit;" in ends and "display" not in ends
     assert not re.search(r"\.now-showing\.music \.now-showing-details", css)
+
+
+@needs_node
+def test_youtube_shows_the_video_length(source):
+    """Dan, 2026-12-24: the total length, at the left. A new video's duration can arrive late."""
+    prelude = """
+const nowPlayingKey = d => d.ratingKey;
+const resetPopups = () => {}, adoptLateFacts = () => {}, renderUpNext = () => {}, renderProgress = () => {};
+const positionMs = () => 0;
+const what = { textContent: 'before' };
+const document = { getElementById: id => id === 'nowShowingWhat' ? what : null };
+const PROGRESS_TICK_MS = 250;
+let playback = null, progressTimer = 1, queueHasMore = false;
+function run(source, ...durations) {
+  what.textContent = 'before';
+  return durations.map((duration, i) => {
+    applyPlayback({ ratingKey: 'k', viewOffset: 0, offsetAt: 1000, duration, source }, i === 0);
+    return what.textContent;
+  });
+}
+"""
+    out = _run_js(source, ["lengthText", "applyPlayback"], [
+        "run('youtube', 0, 1442101)",
+        "run('youtube', 225000)",             # known from the start
+        "run(undefined, 1442101)",            # Plex keeps its own text there
+        "lengthText(45000)", "lengthText(225999)", "lengthText(3600000)", "lengthText(40271000)",
+        "lengthText(NaN)",
+    ], prelude=prelude)
+    assert out == [["", "Length 24:02"], ["Length 3:45"], ["before"],
+                   "Length 0:45", "Length 3:45", "Length 1:00:00", "Length 11:11:11", ""]
 
 
 def test_both_save_paths_store_the_youtube_pairing(source):

@@ -1233,6 +1233,9 @@
     // episode that takes 3-8 s to start (a short post-play countdown) shows posters between.
     queueHasMore = data.mediaType === 'musicvideo' && Array.isArray(data.upNext) && data.upNext.length > 0;
     renderUpNext(data.upNext);
+    // Here, not with the title: a new YouTube video's duration can arrive after it
+    const whatEl = document.getElementById('nowShowingWhat');
+    if (whatEl && data.source === 'youtube') whatEl.textContent = lengthText(playback.duration);
     const nowShowing = document.getElementById('nowShowing');
     if (nowShowing) {
       nowShowing.classList.remove('loading');
@@ -1272,6 +1275,14 @@
     const ep = data.mediaType === 'episode' && /^.* - S(\S+?)E(\S+?) - (.*)$/.exec(data.title || '');
     if (ep) return `S${ep[1]} · E${ep[2]} · ${ep[3]}`;
     return [data.title, data.year].filter(Boolean).join(' · ');
+  }
+
+  // YouTube's left side: "Length 24:02". Labelled, so it can't be read as a start time.
+  function lengthText(ms) {
+    if (!(ms > 0)) return '';
+    const total = Math.floor(ms / 1000), h = Math.floor(total / 3600), m = Math.floor(total / 60) % 60;
+    const pad = n => String(n).padStart(2, '0');
+    return `Length ${h ? `${h}:${pad(m)}` : m}:${pad(total % 60)}`;
   }
 
   // A 12-hour clock without AM/PM ("Ends 11:47"), whatever the browser's locale: the Pi's
