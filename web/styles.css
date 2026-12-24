@@ -1034,7 +1034,9 @@ input, textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #293
    the top of the screen it "looks kind of awful"); app.js fitYoutubeMarquee() sizes it. */
 .now-showing.music.youtube .now-showing-title {
   display: block;
-  margin: 0 0 2.5vw calc(5vw + var(--marquee-shift, 0vw));
+  /* The gap to the thumbnail matches the one under it: the track's 3.5vh of padding plus the
+     space above the title's capitals (0.21em of 7.5vw) (Dan, 2026-12-24) */
+  margin: 0 0 calc(3.5vh + 1.56vw) calc(5vw + var(--marquee-shift, 0vw));
   width: auto;
   max-width: none;
   text-align: left;

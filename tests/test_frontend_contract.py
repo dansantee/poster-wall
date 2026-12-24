@@ -1661,7 +1661,11 @@ def test_youtube_has_the_marquee_above_the_thumbnail(source):
     assert "if (data.source === 'youtube') fitYoutubeMarquee(titleEl);" in source(APP_JS)
     css = source(STYLES_CSS)
     title = re.search(r"\.now-showing\.music\.youtube \.now-showing-title \{([^}]*)\}", css).group(1)
-    assert "display: block;" in title and "margin: 0 0 2.5vw calc(5vw + var(--marquee-shift, 0vw));" in title
+    assert "display: block;" in title
+    # the same gap above the thumbnail as under it: the track's top padding and the title's own space
+    assert "margin: 0 0 calc(3.5vh + 1.56vw) calc(5vw + var(--marquee-shift, 0vw));" in title
+    track = re.search(r"\.now-showing\.music \.now-showing-track \{([^}]*)\}", css).group(1)
+    assert "padding: 3.5vh 5vw 3vh;" in track
     assert "text-align: left;" in title and "white-space: nowrap;" in title
     assert "max-width: none;" in title and "line-height: 0.8;" in title and "currentColor" in title
     assert re.search(r"@supports \(text-box: trim-both cap alphabetic\) \{\s*"
