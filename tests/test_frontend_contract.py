@@ -929,6 +929,21 @@ def test_youtube_art_gets_a_16_9_frame(source):
     assert "aspect-ratio: 16 / 9;" in rule and "height: auto;" in rule
 
 
+def test_youtube_shows_when_the_video_ends(source):
+    """Dan, 2026-12-24: the movie view's end time, under the YouTube bar. Music videos stay without."""
+    css = source(STYLES_CSS)
+    details = re.search(r"\.now-showing\.music\.youtube \.now-showing-details \{([^}]*)\}", css).group(1)
+    assert "display: flex;" in details and "order: 4;" in details
+    what = re.search(r"\.now-showing\.music\.youtube \.now-showing-what \{([^}]*)\}", css).group(1)
+    assert "display: none;" in what
+    # after the bar, and in a colour that reads on any art's background, not the art's accent
+    bar = re.search(r"\.now-showing\.music \.now-showing-progress \{([^}]*)\}", css).group(1)
+    assert "order: 3;" in bar
+    ends = re.search(r"\.now-showing\.music\.youtube \.now-showing-ends \{([^}]*)\}", css).group(1)
+    assert "color: #fff;" in ends and "display" not in ends
+    assert not re.search(r"\.now-showing\.music \.now-showing-details", css)
+
+
 def test_both_save_paths_store_the_youtube_pairing(source):
     settings_js = source(SETTINGS_JS)
     assert settings_js.count("next.youtubeEnabled = !!el('youtubeEnabled').checked;") == 2

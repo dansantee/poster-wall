@@ -1029,6 +1029,28 @@ input, textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #293
   background: rgba(255, 255, 255, 0.25);
 }
 
+/* YouTube: when the video ends, under the right end of the bar, as movies show it
+   (Dan, 2026-12-24) */
+.now-showing.music.youtube .now-showing-details {
+  order: 4;
+  display: flex;
+  justify-content: flex-end;
+  margin: 1.4vh 5vw 0;
+  font-family: 'Montserrat', system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 3vw;
+  line-height: 1;
+}
+
+.now-showing.music.youtube .now-showing-what {
+  display: none;
+}
+
+/* White like the title: the art's accent can be close to the background's brightness */
+.now-showing.music.youtube .now-showing-ends {
+  color: #fff;
+}
+
 /* Where the fun facts will pop up, YouTube-style (app.js renderFactMarks): a line per bubble,
    bright ahead of the playhead and faded once passed. Music only; the facts are music only. */
 .now-showing-marks {

@@ -163,7 +163,8 @@ the channel a phone uses as a remote. `YouTubeMonitor` runs in its own thread, a
 - "Stopped" has to last 5 s, because it also shows up for ~2.5 s after a skipped ad.
 - Any failure ends as "nothing playing on YouTube", so the wall is Plex-only again.
 
-The kiosk draws it in the music-video layout, with a 16:9 frame instead of the square.
+The kiosk draws it in the music-video layout, with a 16:9 frame instead of the square, and
+with the movie view's end time (`Ends 11:47`) under the bar, which music videos don't have.
 
 ## Display modes
 
@@ -265,7 +266,7 @@ Two things about `nowplaying` mode are worth knowing:
     so a pause pushes it out.
   - Negative margins tuck the line into the stack's gaps, so it costs the poster as
     little height as possible.
-  - It is hidden in music mode.
+  - It is hidden in music mode, except that YouTube shows the end time.
 - The row's three badges (resolution, audio, rating) are drawn, not loaded:
   `videoBadge()`, `audioBadge()` and `ratingBadge()` in `app.js` turn the
   now-playing fields into a spec, and `badgeHtml()` renders it in the look of the
