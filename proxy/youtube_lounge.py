@@ -77,6 +77,11 @@ def _ms(value):
         return 0
 
 
+def _same(length, other):
+    """The app rounds some lengths to a whole second."""
+    return abs(length - other) <= 1000
+
+
 class YouTubeMonitor:
     """Follows one paired screen; ``snapshot()`` is its /api/now-playing body, or ``None``.
 
@@ -178,37 +183,69 @@ class YouTubeMonitor:
                         self._freeze(self._current)
                     self._current = {"id": video_id, "since": self._clock(), "idle_since": None,
                                      "state": "buffering", "offset": 0, "duration": 0,
+                                     "ad": 0,                       # the last ad's length
+                                     "doubt_since": None,           # a length that may be an ad's
+                                     "before": (0, 0, self._clock()),   # until the length last changed
                                      "at": int(self._wall() * 1000), "ticked": self._clock()}
                     if not any(self._titles.get(video_id, ())):
                         self._titles.pop(video_id, None)
                         lookup = video_id
             if self._current is not None:
                 if name == "adPlaying":
-                    self._freeze(self._current)
+                    self._ad(self._current, _ms(data.get("duration")))
                 else:
-                    self._update(self._current, data)
+                    self._update(self._current, data, answer=name == "nowPlaying")
         if lookup:
             threading.Thread(target=self._look_up_title, args=(lookup,), daemon=True).start()
 
-    def _update(self, video, data):
+    def _ad(self, video, length):
+        """An ad is on: hold the video, and undo times just taken from the ad's first messages."""
+        self._freeze(video)
+        video["idle_since"] = video["doubt_since"] = None
+        video["ad"] = length or video["ad"]
+        duration, offset, at = video["before"]
+        if length and _same(length, video["duration"]) and self._clock() - at < self.idle_grace:
+            video["duration"], video["offset"] = duration, offset
+
+    def _update(self, video, data, answer):
+        """``answer``: a nowPlaying, what probe() asks for; during an ad it has always said so."""
         try:
             code = int(data.get("state"))
         except (TypeError, ValueError):
             code = None
         if code not in (PLAYING, PAUSED, BUFFERING):
             # Around an ad the times are the ad's, "stopped" included: hold the video where it was
-            self._freeze(video)
             if code in (AD_STATE, AD_SKIPPED):
-                video["idle_since"] = None
-            elif video["idle_since"] is None:   # idle, or a state this doesn't know
+                length = _ms(data.get("duration"))
+                # A nowPlaying during an ad can carry the video's own length
+                self._ad(video, 0 if answer and _same(length, video["duration"]) else length)
+                return
+            self._freeze(video)
+            if video["idle_since"] is None:     # idle, or a state this doesn't know
                 video["idle_since"] = self._clock()
             return
         video["idle_since"] = None
+        self._freeze(video)
+        duration, known = _ms(data.get("duration")), video["duration"]
+        if duration and not _same(duration, known):
+            # An ad also reports plain "playing" or "buffering" with its own times (the wall showed
+            # "Length 0:06", 2026-12-24). So the last ad's length, or a length that shrank, is only
+            # believed from an answer some seconds later; probe() asks for it.
+            if duration < known or _same(duration, video["ad"]):
+                if video["doubt_since"] is None:
+                    video["doubt_since"] = self._clock()
+                if not answer or self._clock() - video["doubt_since"] < self.idle_grace:
+                    if code == PAUSED:
+                        video["state"] = "paused"
+                    return
+            video["before"] = (known, video["offset"], self._clock())
+        elif known and not duration:
+            return                             # no length yet: nothing to tell an ad by
+        video["doubt_since"] = None
         video["state"] = {PLAYING: "playing", PAUSED: "paused"}.get(code, "buffering")
         if "currentTime" in data:
             video["offset"] = _ms(data["currentTime"])
-            self._stamp(video)
-        video["duration"] = _ms(data.get("duration")) or video["duration"]
+        video["duration"] = duration or known
 
     def _freeze(self, video):
         """Stop the clock at the position reached by now."""
@@ -335,7 +372,10 @@ class YouTubeMonitor:
         """Ask a quiet app what it's playing. The answer keeps the snapshot alive, and with
         nothing playing it keeps the long poll from looking dead."""
         with self._lock:
+            doubt = self._current["doubt_since"] if self._current else None
             due = self._clock() - max(self._heard, self._probed) >= self.probe_every
+            if doubt is not None:              # settle it sooner, and even if the app isn't quiet
+                due = self._clock() - max(doubt, self._probed) >= self.idle_grace
         token, s = self._token, self._session
         if not due or not token or not s or not s["gsessionid"]:
             return False

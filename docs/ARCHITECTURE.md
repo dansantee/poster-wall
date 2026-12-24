@@ -159,11 +159,14 @@ the channel a phone uses as a remote. `YouTubeMonitor` runs in its own thread, a
   a word it's treated as gone.
 - A video takes the wall after 1.5 s, once its title is known (oEmbed), so flipping through
   videos doesn't flash them. The previous one stays up meanwhile, with its bar held.
-- An ad holds the bar where the video was: the times in an ad's messages are the ad's own.
+- An ad holds the bar where the video was: the times in an ad's messages are the ad's own. An ad can
+  also report plain "playing" or "buffering", so the last ad's length, or a length that gets
+  shorter, is only believed when the app, asked 5 s later, still says so, and times taken
+  just before an ad announced itself are undone. Ads and buffering dim the art and show the waiting spinner.
 - "Stopped" has to last 5 s, because it also shows up for ~2.5 s after a skipped ad.
 - Any failure ends as "nothing playing on YouTube", so the wall is Plex-only again.
 
-The kiosk draws it in the music-video layout, with a 16:9 frame instead of the square, and
+The kiosk draws it in the music-video layout, with a 16:9 frame instead of the square, the marquee at the top, and
 with the video's length (`Length 24:02`) and the movie view's end time (`Ends 11:47`) under the bar, which
 music videos don't have.
 
@@ -295,7 +298,7 @@ Two things about `nowplaying` mode are worth knowing:
   `mediaType: "musicvideo"` (a session from a `musicVideoSectionId` library),
   `#nowShowing` gets the `music` class, and the layout follows Spotify's
   now-playing screen:
-  - The marquee and metadata badges are hidden.
+  - The marquee and metadata badges are hidden (YouTube keeps the marquee, in `nowShowingColor`).
   - The art sits in a square frame on a solid background. A non-square cover is
     drawn whole, and its bars are a darker shade of the background
     (`--music-art-bars`, 55% black over it), so the square still reads as a frame.

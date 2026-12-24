@@ -1649,6 +1649,22 @@ def test_music_video_mode_hides_the_marquee(source):
     assert rule and "display: none" in rule.group(1)
 
 
+def test_youtube_has_the_marquee_at_the_top(source):
+    """Dan, 2026-12-24: NOW SHOWING on YouTube too, with the rest centred in the space below."""
+    css = source(STYLES_CSS)
+    title = re.search(r"\.now-showing\.music\.youtube \.now-showing-title \{([^}]*)\}", css).group(1)
+    assert "display: block;" in title and "margin: 1.5vw 0 auto;" in title
+    assert "width: calc(100vw + var(--now-showing-kerning, 0.1em));" in title
+    assert "max-width: none;" in title and "line-height: 0.8;" in title and "currentColor" in title
+    assert re.search(r"@supports \(text-box: trim-both cap alphabetic\) \{\s*"
+                     r"\.now-showing\.music\.youtube \.now-showing-title \{\s*line-height: 1;\s*"
+                     r"text-box: trim-both cap alphabetic;", css)
+    details = re.search(r"\.now-showing\.music\.youtube \.now-showing-details \{([^}]*)\}", css).group(1)
+    assert "margin: 1.4vh 5vw auto;" in details
+    # Astra pass 1: the empty "Up next" row's padding pushed the rest 24 px off centre
+    assert re.search(r"\.now-showing\.music\.youtube \.now-showing-upnext \{\s*display: none;", css)
+
+
 def test_the_kiosk_polls_the_proxy_every_second_with_a_three_second_stop_grace(source):
     """Measured 2026-09-26: events reach Plex within ~1 s, and a playlist's next item appears
     ~1 s after the previous session vanishes. 1 s polls are cheap because the proxy answers
@@ -1672,6 +1688,34 @@ def test_the_progress_bar_runs_from_the_last_report_and_only_while_playing(sourc
     # on-screen position instead of snapping back to the stale offset.
     assert "anchorOffset = positionMs();" in app_js
     assert "transition: width 0.25s linear" in source(STYLES_CSS)
+
+
+@needs_node
+def test_youtube_shows_the_waiting_look_during_ads_and_buffering(source):
+    """Dan, 2026-12-24: during a commercial "it doesn't show paused or waiting in any way"."""
+    prelude = """
+const nowPlayingKey = d => d.ratingKey;
+const resetPopups = () => {}, adoptLateFacts = () => {}, renderUpNext = () => {}, renderProgress = () => {};
+const positionMs = () => 0;
+let badge = 0;
+const placePauseBadge = () => { badge++; };
+const classes = new Set();
+const nowShowing = { classList: { toggle: (c, on) => on ? classes.add(c) : classes.delete(c),
+                                  remove: (...c) => c.forEach(x => classes.delete(x)) } };
+const document = { getElementById: id => id === 'nowShowing' ? nowShowing : null };
+const PROGRESS_TICK_MS = 250;
+let playback = null, progressTimer = 1, queueHasMore = false;
+function run(source, state) {
+  badge = 0;
+  applyPlayback({ ratingKey: 'k', viewOffset: 0, offsetAt: 1000, state, source }, false);
+  return [[...classes].join(), badge];
+}
+"""
+    out = _run_js(source, ["applyPlayback"], [
+        "run('youtube', 'buffering')", "run('youtube', 'paused')", "run('youtube', 'playing')",
+        "run(undefined, 'buffering')", "run(undefined, 'paused')",
+    ], prelude=prelude)
+    assert out == [["loading", 1], ["paused", 1], ["", 0], ["", 0], ["paused", 1]]
 
 
 def test_pause_dims_the_art_and_shows_a_badge_for_all_media(source):

@@ -1029,13 +1029,36 @@ input, textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #293
   background: rgba(255, 255, 255, 0.25);
 }
 
+/* YouTube has the marquee too (Dan, 2026-12-24), at the top as the movie view draws it. The
+   auto margins here and on the details line centre the rest in the space below it. */
+.now-showing.music.youtube .now-showing-title {
+  display: block;
+  margin: 1.5vw 0 auto;
+  width: calc(100vw + var(--now-showing-kerning, 0.1em));
+  max-width: none;
+  line-height: 0.8;
+  text-shadow: 0 4px 20px color-mix(in srgb, currentColor 30%, transparent);
+}
+
+/* Always empty for YouTube, and its padding would push the rest off centre */
+.now-showing.music.youtube .now-showing-upnext {
+  display: none;
+}
+
+@supports (text-box: trim-both cap alphabetic) {
+  .now-showing.music.youtube .now-showing-title {
+    line-height: 1;
+    text-box: trim-both cap alphabetic;
+  }
+}
+
 /* YouTube: the video's length and when it ends, under the ends of the bar (Dan, 2026-12-24).
    White like the title: the art's accent can be close to the background's brightness. */
 .now-showing.music.youtube .now-showing-details {
   order: 4;
   display: flex;
   justify-content: space-between;
-  margin: 1.4vh 5vw 0;
+  margin: 1.4vh 5vw auto;
   font-family: 'Montserrat', system-ui, sans-serif;
   font-weight: 600;
   font-size: 3vw;

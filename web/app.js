@@ -826,7 +826,7 @@
     nowShowing.classList.toggle('music', isMusicVideo);
     nowShowing.classList.toggle('youtube', data.source === 'youtube'); // 16:9 art, not a square
     if (titleEl) {
-      titleEl.textContent = cfg.nowShowingText; // hidden by CSS in music-video mode
+      titleEl.textContent = cfg.nowShowingText; // hidden by CSS for Plex music videos
       applyFontSettings(cfg);
     }
     if (poster && data.poster) {
@@ -1238,9 +1238,11 @@
     if (whatEl && data.source === 'youtube') whatEl.textContent = lengthText(playback.duration);
     const nowShowing = document.getElementById('nowShowing');
     if (nowShowing) {
-      nowShowing.classList.remove('loading');
+      // YouTube reports ads and buffering as they happen, so it gets the waiting look for them
+      const waiting = data.source === 'youtube' && state === 'buffering';
+      nowShowing.classList.toggle('loading', waiting);
       nowShowing.classList.toggle('paused', state === 'paused');
-      if (state === 'paused') placePauseBadge();
+      if (waiting || state === 'paused') placePauseBadge();
     }
     renderProgress();
     if (!progressTimer) progressTimer = setInterval(renderProgress, PROGRESS_TICK_MS);

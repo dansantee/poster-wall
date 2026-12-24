@@ -137,6 +137,99 @@ def test_an_ad_break_never_lends_the_video_its_times(monitor, clock):
         assert (body["state"], body["viewOffset"], body["duration"]) == ("buffering", 601500, 1631000)
 
 
+@pytest.mark.parametrize("first,expected", [(state(1, 0, 6), "buffering"), (state(3, 0, 6), "buffering"),
+                                            (now_playing(A, 1, 0, 6), "buffering"), (state(2, 1, 6), "paused")])
+def test_an_ad_that_starts_as_plain_playback_keeps_the_videos_times(monitor, clock, first, expected):
+    """Dan, 2026-12-24: "when it goes to commercial the bar goes way left and says length 0:06"."""
+    shown(monitor, clock, *now_playing(A, 1, 600))
+    monitor.handle(*first)
+    body = monitor.snapshot(SCREEN)
+    assert (body["state"], body["viewOffset"], body["duration"]) == (expected, 601500, 1631000)
+    monitor.handle(*state(1081, 0, 6.041))
+    clock.now += 6
+    monitor.handle(*state(1, 0, 15))             # the next ad
+    body = monitor.snapshot(SCREEN)
+    assert (body["state"], body["viewOffset"], body["duration"]) == ("buffering", 601500, 1631000)
+    monitor.handle(*state(1, 601))
+    body = monitor.snapshot(SCREEN)
+    assert (body["state"], body["viewOffset"], body["duration"]) == ("playing", 601000, 1631000)
+
+
+def test_an_ad_before_the_video_is_not_taken_for_it(monitor, clock):
+    monitor.handle(*now_playing(A, 3, 0, 0))
+    monitor.handle(*state(1, 0, 6))
+    monitor.handle("adPlaying", [{"currentTime": "0", "duration": "6.041", "adState": "-1"}])
+    clock.now += monitor.settle
+    body = monitor.snapshot(SCREEN)
+    assert (body["state"], body["viewOffset"], body["duration"]) == ("buffering", 0, 0)
+
+
+def ad_playing(duration):
+    return "adPlaying", [{"currentTime": "0", "duration": str(duration), "adState": "-1"}]
+
+
+@pytest.mark.parametrize("video,messages", [
+    # Astra: the values the wall showed (length 6000, at 193), before the video and inside it
+    (0, [state(1, 0, 6), ad_playing(6.041), state(3, 0.193, 6), state(1081, 1, 6.041)]),
+    (1631, [ad_playing(6.041), state(3, 0.193, 6), state(1081, 1, 6.041)]),
+    # an ad longer than the video, reported before and after it's known to be one
+    (30, [state(3, 0.193, 60), ad_playing(60.1), state(1, 0.5, 60)]),
+    # the next ad doesn't inherit the last one's time
+    (1631, [state(1, 0, 6), ad_playing(6.041), 6, state(1, 0, 15), state(1081, 0, 15)]),
+    # Astra pass 2: only a nowPlaying names the ad; an ad's plain reports go on for a while; a
+    # report between two ads that never announce themselves; a "playing" with no length
+    (0, [now_playing(A, 1081, 0, 6.041), state(3, 0.193, 6), now_playing(A, 1081, 1, 6.041)]),
+    (1631, [ad_playing(15), state(3, 0, 15), 6, state(1, 6, 15), 6, state(1081, 12, 15)]),
+    (1631, [state(3, 0, 6), 3, state(-1, 0, 6), 3, state(3, 0, 15)]),
+    (1631, [ad_playing(15), state(1, 0, 0), 5]),
+    # an ad as long as the video
+    (60, [ad_playing(60.1), state(1081, 1, 60.1)]),
+    # a report with no length yet
+    (1631, [ad_playing(6.041), state(3, 0, 0)]),
+])
+def test_an_ads_times_never_reach_the_bar(monitor, clock, video, messages):
+    monitor.handle(*now_playing(A, 3, 20 if video else 0, video))
+    clock.now += 10
+    for message in messages:
+        if isinstance(message, int):
+            clock.now += message
+        else:
+            monitor.handle(*message)
+            if video > 60:                       # known and longer than any ad: right all along
+                assert monitor.snapshot(SCREEN)["duration"] == video * 1000
+    body = monitor.snapshot(SCREEN)
+    assert (body["viewOffset"], body["duration"]) == (20000 if video else 0, video * 1000)
+    assert body["state"] == "buffering"
+
+
+def test_a_doubtful_length_is_asked_about_soon(monitor, clock, monkeypatch):
+    """A 12 s video would be over before the usual 20 s of silence."""
+    Lounge(monitor).install(monkeypatch)
+    shown(monitor, clock, *now_playing(A, 1, 1, 75))
+    monitor._token = (SCREEN, "tok", clock())
+    monitor._connect("tok")
+    monitor.handle(*state(1, 0, 12))
+    assert monitor.probe() is False
+    clock.now += monitor.idle_grace - 0.1
+    monitor.handle(*state(1, 4.9, 12))           # not quiet, but still in doubt
+    clock.now += 0.1
+    assert monitor.probe() is True
+    monitor.handle(*now_playing(A, 1, 5, 12))
+    body = monitor.snapshot(SCREEN)
+    assert (body["state"], body["viewOffset"], body["duration"]) == ("playing", 5000, 12000)
+
+
+def test_a_shorter_length_that_lasts_is_the_videos(monitor, clock):
+    """The wrong length was the first one, so the next reports must be able to correct it."""
+    shown(monitor, clock, *now_playing(A, 1, 1, 75))
+    monitor.handle(*state(1, 0, 60))
+    assert monitor.snapshot(SCREEN)["duration"] == 75000
+    clock.now += 20
+    monitor.handle(*now_playing(A, 1, 20, 60))
+    body = monitor.snapshot(SCREEN)
+    assert (body["state"], body["viewOffset"], body["duration"]) == ("playing", 20000, 60000)
+
+
 def test_the_brief_stop_after_a_skipped_ad_keeps_the_wall(monitor, clock):
     shown(monitor, clock, *now_playing(A, 1, 600))
     monitor.handle(*state(-1, 608))
